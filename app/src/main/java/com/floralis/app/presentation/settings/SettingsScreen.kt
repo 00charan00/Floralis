@@ -64,14 +64,14 @@ fun SettingsScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                 Slider(p.avgCycleLength.toFloat(), { v -> vm.updateProfile { it.copy(avgCycleLength = v.toInt()) } }, valueRange = 21f..45f, steps = 23)
                 Text("Starting period length: ${p.avgPeriodLength} days", style = MaterialTheme.typography.labelLarge)
                 Slider(p.avgPeriodLength.toFloat(), { v -> vm.updateProfile { it.copy(avgPeriodLength = v.toInt()) } }, valueRange = 2f..10f, steps = 7)
-                Text("These are only used until you've logged enough periods for Floralis to learn your real averages.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Used until Floralis learns your averages.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
         item {
             FloralCard {
                 Text(SafeDayText.TITLE, style = MaterialTheme.typography.titleMedium)
-                ToggleRow("Show estimated fertile window", s.showSafeDays) { on -> if (on) confirmSafeDays = true else vm.updateSettings { it.copy(showSafeDays = false) } }
+                ToggleRow("Show safe days & fertile window", s.showSafeDays) { on -> if (on) confirmSafeDays = true else vm.updateSettings { it.copy(showSafeDays = false) } }
                 Text(SafeDayText.SETTINGS_INTRO, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -150,12 +150,12 @@ fun SettingsScreen(vm: MainViewModel, navigate: (String) -> Unit) {
         item {
             FloralCard {
                 Text("Your data", style = MaterialTheme.typography.titleMedium)
-                Text("Everything lives in private storage on this device. Floralis has no internet permission, no accounts and no analytics.", style = MaterialTheme.typography.bodySmall)
+                Text("Stored only on this device. No internet, accounts or analytics.", style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton({ confirmDelete = true }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete all my data") }
             }
         }
-        item { Text("Floralis 1.0 · Your little space to bloom 🌸\nPredictions are estimates, not medical advice or contraception guidance.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { Text("Floralis 1.0 · Your little space to bloom 🌸\nEstimates only. Not medical advice.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 
     if (editName) {
@@ -172,8 +172,9 @@ fun SettingsScreen(vm: MainViewModel, navigate: (String) -> Unit) {
             onDismissRequest = { confirmSafeDays = false }, title = { Text("Before you turn this on") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Safe days are estimated from your logged cycles. They are not guaranteed.")
                     Text(SafeDayText.DISCLAIMER)
-                    Text("Estimates need a validated period history: at least 3 completed cycles from the last year for the Standard Days Method (cycles of 26 to 32 days), or 6 for the Calendar Rhythm Method. When your history is too short, irregular, has gaps, or your period is late, Floralis says it can't estimate instead of guessing. Days outside the estimated window are not safe days.")
+                    Text("Needs at least 3 full cycles logged.")
                 }
             },
             confirmButton = { TextButton({ vm.updateSettings { it.copy(showSafeDays = true) }; confirmSafeDays = false }) { Text("I understand, turn on") } },

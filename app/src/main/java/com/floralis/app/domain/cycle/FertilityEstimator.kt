@@ -77,26 +77,24 @@ class FertilityAssessment internal constructor(
 
     fun on(date: LocalDate) = DayAssessment(menstrualOn(date), fertilityOn(date))
 
+    /** Outside the estimated fertile window and not a recorded period day. An estimate, never a guarantee. */
+    fun isSafeDay(date: LocalDate): Boolean =
+        fertilityOn(date).let { it == FertilityEstimate.OUTSIDE_IDENTIFIED_WINDOW || it == FertilityEstimate.OUTSIDE_ESTIMATED_WINDOW } &&
+            menstrualOn(date) != MenstrualStatus.PERIOD
+
     /** Short, plain-language description of the result (or of why there isn't one). */
     val explanation: String
         get() = when (availability) {
             FertilityAvailability.AVAILABLE -> when (method) {
-                FertilityMethod.STANDARD_DAYS ->
-                    "Using the Standard Days Method: cycle days 8 to 19 are potentially fertile. It is meant for cycles that are usually 26 to 32 days long."
-                FertilityMethod.CALENDAR_RHYTHM ->
-                    "Using the Calendar Rhythm Method on your last 6 cycles: cycle days ${fertileCycleDays?.first} to ${fertileCycleDays?.last} are potentially fertile."
+                FertilityMethod.STANDARD_DAYS -> "Standard Days method"
+                FertilityMethod.CALENDAR_RHYTHM -> "Calendar Rhythm method"
                 null -> ""
             }
-            FertilityAvailability.NEED_MORE_CYCLES ->
-                "Not enough history yet. Floralis needs at least ${FertilityEstimator.MIN_CYCLES_STANDARD_DAYS} completed cycles from the last 12 months (or 6 for the Calendar Rhythm Method). The cycle you're in doesn't count until your next period is logged."
-            FertilityAvailability.IRREGULAR ->
-                "Your recent cycles vary too much for a calendar method. $cyclesOutsideStandardRange of your last ${cyclesConsidered} cycles were shorter than 26 or longer than 32 days, which means the Standard Days Method may not work for you, and the Calendar Rhythm Method needs 6 usable cycles that leave days outside its window."
-            FertilityAvailability.MISSING_DATA ->
-                "A period may be missing from your log (${issues.firstOrNull { it.type == HistoryIssueType.POSSIBLE_MISSED_PERIOD }?.message ?: "a very long gap"}). Add it if you can. Until then Floralis won't estimate."
-            FertilityAvailability.INVALID_HISTORY ->
-                "Some logged periods don't add up: ${issues.firstOrNull()?.message ?: "please review your period history"}. Fix them in Periods & cycle history and the estimate will return."
-            FertilityAvailability.PERIOD_LATE ->
-                "Your period is later than your recorded cycles suggest. Ovulation may have happened later than usual, so no estimate is shown. If pregnancy is possible, a pregnancy test may be appropriate, and a healthcare professional can advise. Floralis can't tell whether a pregnancy has started."
+            FertilityAvailability.NEED_MORE_CYCLES -> "Log at least ${FertilityEstimator.MIN_CYCLES_STANDARD_DAYS} full cycles to see safe days."
+            FertilityAvailability.IRREGULAR -> "Your cycles vary too much. Standard Days needs cycles of 26 to 32 days."
+            FertilityAvailability.MISSING_DATA -> "A period may be missing from your log. Add it to see safe days."
+            FertilityAvailability.INVALID_HISTORY -> "Some logged periods don't add up. Check Periods & cycle history."
+            FertilityAvailability.PERIOD_LATE -> "Your period is later than usual, so there's no estimate. A pregnancy test may help."
         }
 }
 

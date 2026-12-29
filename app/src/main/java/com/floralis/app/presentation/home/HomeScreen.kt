@@ -73,9 +73,9 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
 
             // ---- Attention items: only shown when something needs doing ----
             val attention = buildList {
-                backupProblem?.let { add("Automatic backup can't reach your backup folder ($it). Open Settings > Backup & Restore and choose the folder again.") }
-                if (!notificationsAllowed && anyReminderOn(data)) add("Notifications are off, so reminders won't appear. You can enable them in Android settings.")
-                if (days != null && days < 0 && !onPeriod) add("Your period is ${-days} day${if (days == -1) "" else "s"} past the estimate. Tap “Log period” when it starts so predictions stay accurate.")
+                backupProblem?.let { add("Backup folder unavailable ($it). Pick it again in Settings > Backup & Restore.") }
+                if (!notificationsAllowed && anyReminderOn(data)) add("Notifications are off, so reminders won't show.")
+                if (days != null && days < 0 && !onPeriod) add("Period is ${-days} day${if (days == -1) "" else "s"} late. Mark period days when it starts.")
             }
             if (attention.isNotEmpty()) item {
                 FloralCard { attention.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp)) } }
@@ -83,7 +83,7 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
             if (data.settings.weightReminder && weight.dueForUpdate) item {
                 FloralCard(onClick = { navigate(Routes.WEIGHT) }) {
                     Text("⏰ Monthly weigh-in", style = MaterialTheme.typography.titleMedium)
-                    Text(if (weight.latest == null) "Add your weight to start tracking BMI." else "It's been a month since your last entry. Tap to update your weight.", style = MaterialTheme.typography.bodySmall)
+                    Text(if (weight.latest == null) "Add your weight to start tracking BMI." else "Time to update your weight.", style = MaterialTheme.typography.bodySmall)
                 }
             }
 
@@ -96,7 +96,7 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                         Column(Modifier.weight(1f)) {
                             if (info == null) {
                                 Text("Welcome 🌸", style = MaterialTheme.typography.titleLarge)
-                                Text("Log your first period to unlock cycle day, phases and predictions.", style = MaterialTheme.typography.bodyMedium)
+                                Text("Mark a period day to start predictions.", style = MaterialTheme.typography.bodyMedium)
                             } else {
                                 Text("${info.phase.label} phase${if (info.estimated) " (est.)" else ""}", style = MaterialTheme.typography.titleLarge)
                                 Text(if (onPeriod) "Period in progress" else "Not on your period", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
@@ -131,7 +131,7 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                     Text("Next period (prediction)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (next == null) {
                         Text("Not enough data yet", style = MaterialTheme.typography.titleLarge)
-                        Text("Add the start date of your last period and Floralis will estimate the next one.", style = MaterialTheme.typography.bodySmall)
+                        Text("Mark your period days to get predictions.", style = MaterialTheme.typography.bodySmall)
                     } else {
                         Text(next.start.format(Dates.full), style = MaterialTheme.typography.titleLarge)
                         Text(
@@ -151,11 +151,10 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                             Spacer(Modifier.height(8.dp))
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .3f))
                             Spacer(Modifier.height(8.dp))
-                            Text("Ovulation, roughly: around ${ov.format(Dates.dayMonth)}${relative(ov, today)}", style = MaterialTheme.typography.bodyMedium)
-                            Text("A rough guide only. Ovulation varies from cycle to cycle and this can't tell you when pregnancy is or isn't possible. It is not contraception or medical advice.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Ovulation, roughly: ${ov.format(Dates.dayMonth)}${relative(ov, today)}", style = MaterialTheme.typography.bodyMedium)
                         }
                         Text(
-                            st.confidence.label + if (st.usingDefaults) " · based on your starting estimate, not logged history" else " · based on ${st.cycleLengths.size} logged cycle(s)",
+                            st.confidence.label + if (st.usingDefaults) " · starting estimate" else " · ${st.cycleLengths.size} cycle${if (st.cycleLengths.size == 1) "" else "s"} logged",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
                         )
                     }
@@ -163,7 +162,7 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
             }
             if (data.settings.showSafeDays) item {
                 val fertility = remember(data.periods, today) { com.floralis.app.domain.cycle.FertilityEstimator.assess(data.periods, today) }
-                SafeDaysCard(fertility, today) { navigate(Routes.WELLNESS) }
+                SafeDaysCard(fertility, engine, today)
             }
             if (engine.periods.isNotEmpty()) item {
                 FloralCard(onClick = { navigate(Routes.PERIOD) }) {
@@ -175,7 +174,7 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                         Stat(if (st.shortestCycle != null) "${st.shortestCycle}–${st.longestCycle}" else "—", "cycle range", Modifier.weight(1f))
                     }
                     engine.lastStart?.let { Text("Last period started ${it.format(Dates.medium)} (${ChronoUnit.DAYS.between(it, today).toInt().let { n -> if (n == 0) "today" else "${Dates.days(n)} ago" }})", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
-                    Text("${engine.periods.size} period${if (engine.periods.size == 1) "" else "s"} logged" + if (st.usingDefaults || st.periodLengths.isEmpty()) " · * from your starting estimate" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${engine.periods.size} period${if (engine.periods.size == 1) "" else "s"} logged" + if (st.usingDefaults || st.periodLengths.isEmpty()) " · * estimate" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
@@ -279,7 +278,7 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                     ExploreButton(Icons.Default.Assessment, "Reports", { navigate(Routes.REPORTS) }, Modifier.weight(1f))
                 }
             }
-            item { Text("Estimates are not medical advice. Everything stays on this device.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
+            item { Text("Estimates only. Everything stays on this device.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
     }
