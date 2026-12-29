@@ -80,7 +80,7 @@ private fun DayCellPreview() {
             listOf(
                 DayCellStyle(8, phaseBar = Color(0xFFE8A0B8)),
                 DayCellStyle(9, phaseBar = Color(0xFFE8A0B8), mood = "😊", dots = listOf(Color(0xFFE8943A))),
-                DayCellStyle(22, fill = pink, darkFill = true, phaseBar = Color.White, openRing = true),
+                DayCellStyle(22, fill = pink, darkFill = true, openRing = true),
                 DayCellStyle(29, isToday = true, phaseBar = Color(0xFFC9B3E8), dots = listOf(Color(0xFF4FA36B))),
             ).forEach { Box(Modifier.weight(1f).fillMaxHeight().padding(2.dp)) { DayCell(it) {} } }
         }

@@ -115,8 +115,9 @@ object ExportEngine {
                 dot.color = col
                 c.drawCircle(x + cw / 2 + (i - (dots.size - 1) / 2f) * 24f, y + 88f, 8f, dot)
             }
-            if (phaseColor != null) {
-                fill.color = if (dark && phaseColor == rose) Color.WHITE else phaseColor
+            // No bar on a filled period or ovulation day: the fill already shows the phase.
+            if (phaseColor != null && !day.period && !dark) {
+                fill.color = phaseColor
                 c.drawRoundRect(RectF(x + cw * .18f, y + ch - 26f, x + cw * .82f, y + ch - 16f), 5f, 5f, fill)
             }
         }

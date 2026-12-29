@@ -113,12 +113,13 @@ fun CalendarScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                                     else -> Color.Transparent
                                 }
                                 val onDark = (isPeriod && periodAlpha >= .8f) || (!isPeriod && isOv)
-                                // The same colour as the cell would vanish, so use white for the bar on a dark fill.
-                                val phaseBar = when (phase) {
-                                    Phase.MENSTRUAL -> if (onDark) Color.White else colors.periodActual
-                                    Phase.FOLLICULAR -> if (onDark) Color.White else FollicularColor
-                                    Phase.OVULATION -> if (onDark) Color.White else colors.ovulation
-                                    Phase.LUTEAL -> if (onDark) Color.White else LutealColor
+                                // A day already filled as period or ovulation day says its phase by itself, so no bar there
+                                // (a white bar on the dark fill just looked like a stray underline).
+                                val phaseBar = if (isPeriod || onDark) null else when (phase) {
+                                    Phase.MENSTRUAL -> colors.periodActual
+                                    Phase.FOLLICULAR -> FollicularColor
+                                    Phase.OVULATION -> colors.ovulation
+                                    Phase.LUTEAL -> LutealColor
                                     null -> null
                                 }
                                 DayCell(
