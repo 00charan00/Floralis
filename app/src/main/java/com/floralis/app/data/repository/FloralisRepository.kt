@@ -106,6 +106,19 @@ class FloralisRepository(val filesDir: File) {
             null
         }
 
+    /**
+     * Marks [date] as a period day with [flow], or (null) as not a period day, extending, shortening, splitting or creating
+     * periods as needed (see [PeriodDays.setDay]). Returns an error message or null.
+     */
+    suspend fun setPeriodDay(date: java.time.LocalDate, flow: DailyFlow?, today: java.time.LocalDate = java.time.LocalDate.now()): String? =
+        publishLock.withLock {
+            val edit = PeriodDays.setDay(_data.value.periods, date, flow, today) { newId() }
+            edit.error?.let { return@withLock it }
+            val items = store.update(PERIODS, PeriodsFile.serializer(), { PeriodsFile() }) { f -> f.copy(items = edit.periods) }.items
+            publish { it.copy(periods = items) }
+            null
+        }
+
     suspend fun deletePeriod(id: String) = publishLock.withLock {
         val items = store.update(PERIODS, PeriodsFile.serializer(), { PeriodsFile() }) { f ->
             f.copy(items = f.items.filterNot { it.id == id })

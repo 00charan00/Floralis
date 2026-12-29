@@ -183,7 +183,6 @@ private fun DayDetail(vm: MainViewModel, date: LocalDate) {
     val engine by vm.engine.collectAsStateWithLifecycle()
     val ds = date.toString()
     val period = engine.periodOn(date)
-    val loggedPeriod = data.periods.firstOrNull { it.start <= ds && (it.end ?: it.start) >= ds }
     val moods = data.moods.filter { it.date == ds }
     val symptoms = data.symptoms.filter { it.date == ds }
     val weight = data.weights.firstOrNull { it.date == ds }
@@ -217,26 +216,28 @@ private fun DayDetail(vm: MainViewModel, date: LocalDate) {
         }
         item {
             Text("Period", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (loggedPeriod == null) {
-                    SoftButton("Period started", { vm.startPeriod(date) { message = it } })
-                } else {
-                    if (loggedPeriod.end == null || loggedPeriod.end != ds) SoftButton("Period ended", { vm.savePeriod(loggedPeriod.copy(end = ds)) { message = it } })
-                    SoftButton("Remove record", { vm.deletePeriod(loggedPeriod.id); message = null })
-                }
-            }
-            if (flowPeriod != null) {
-                val current = PeriodDays.flowOn(flowPeriod, date)
-                val editable = PeriodDays.editable(flowPeriod, today)?.contains(date) == true
-                Text("Flow on ${date.format(Dates.dayMonth)}: ${current?.label ?: "not yet recorded"}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
-                if (editable) {
-                    FlowRowCompat {
-                        // Tapping the selected option again clears it back to "not yet recorded".
-                        DailyFlow.entries.forEach { f ->
-                            SoftChip(f.label, current == f, { vm.saveDailyFlow(flowPeriod.id, date, if (current == f) null else f) { message = it } })
-                        }
+            val current = flowPeriod?.let { PeriodDays.flowOn(it, date) }
+            Text(
+                if (flowPeriod == null) "Not a period day" else "Period day · flow: ${current?.label ?: "not yet recorded"}",
+                style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 2.dp),
+            )
+            if (date.isAfter(today)) {
+                Text("You can record a period day once the day has arrived.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Text(
+                    if (flowPeriod == null) "Choose a flow level to mark this as a period day." else "Tap a flow level to change it; tap it again to clear it.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRowCompat {
+                    // "None" only makes sense for a day that is already inside a period.
+                    DailyFlow.entries.filter { flowPeriod != null || it != DailyFlow.NONE }.forEach { f ->
+                        SoftChip(f.label, current == f, {
+                            if (flowPeriod == null) vm.setPeriodDay(date, f) { message = it }
+                            else vm.saveDailyFlow(flowPeriod.id, date, if (current == f) null else f) { message = it }
+                        })
                     }
-                } else Text("You can record flow once this day has arrived.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (flowPeriod != null) SoftButton("Not a period day", { vm.setPeriodDay(date, null) { message = it } })
             }
         }
         item {

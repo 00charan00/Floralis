@@ -55,6 +55,7 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
     val notificationsAllowed = remember { Notifier.hasPermission(ctx) }
     val backupProblem = remember(data.settings.backupFolderUri) { com.floralis.app.data.backup.BackupWriter.folderStatus(ctx, data.settings.backupFolderUri) }
     var message by remember { mutableStateOf<String?>(null) }
+    var showPeriodDay by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); message = null } }
 
@@ -121,6 +122,8 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                             SoftChip(f.label, current == f, { vm.saveDailyFlow(flowPeriod.id, today, if (current == f) null else f) { message = it } })
                         }
                     }
+                    Spacer(Modifier.height(4.dp))
+                    SoftButton("Today isn't a period day", { vm.setPeriodDay(today, null) { message = it } })
                 }
             }
             item {
@@ -257,10 +260,7 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                 // Two even rows of three, so every action gets the same width.
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth()) {
-                        IconBadge(Icons.Default.WaterDrop, if (engine.isOngoing(today)) "End period" else "Log period", {
-                            if (engine.isOngoing(today)) vm.endPeriod(today) { message = it ?: "Period ended 🌸" }
-                            else vm.startPeriod(today) { message = it ?: "Period started. Take care 💗" }
-                        }, Modifier.weight(1f))
+                        IconBadge(Icons.Default.WaterDrop, "Period day", { showPeriodDay = true }, Modifier.weight(1f))
                         IconBadge(Icons.Default.EmojiEmotions, "Log mood", { navigate(Routes.CHECKIN) }, Modifier.weight(1f))
                         IconBadge(Icons.Default.Healing, "Log symptoms", { navigate(Routes.CHECKIN) }, Modifier.weight(1f))
                     }
@@ -282,6 +282,30 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
             item { Text("Estimates are not medical advice. Everything stays on this device.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+    }
+    if (showPeriodDay) {
+        val todayPeriod = data.periods.firstOrNull { PeriodDays.bounds(it)?.contains(today) == true }
+        val current = todayPeriod?.let { PeriodDays.flowOn(it, today) }
+        AlertDialog(
+            onDismissRequest = { showPeriodDay = false },
+            title = { Text(if (todayPeriod == null) "Is today a period day?" else "Today's flow") },
+            text = {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DailyFlow.entries.filter { todayPeriod != null || it != DailyFlow.NONE }.forEach { f ->
+                        SoftChip(f.label, current == f, {
+                            if (todayPeriod == null) vm.setPeriodDay(today, f) { message = it ?: "Period day recorded 💗" }
+                            else vm.saveDailyFlow(todayPeriod.id, today, if (current == f) null else f) { message = it }
+                            showPeriodDay = false
+                        })
+                    }
+                }
+            },
+            confirmButton = {
+                if (todayPeriod != null) TextButton({ vm.setPeriodDay(today, null) { message = it }; showPeriodDay = false }) { Text("Not a period day") }
+            },
+            dismissButton = { TextButton({ showPeriodDay = false }) { Text("Close") } },
+        )
     }
 }
 

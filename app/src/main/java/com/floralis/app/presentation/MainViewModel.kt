@@ -82,6 +82,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         savePeriod(open.copy(end = date.toString()), onResult)
     }
 
+    /** Marks [date] as a period day with [flow], or (null) as not a period day. Periods grow, shrink, split or appear as needed. */
+    fun setPeriodDay(date: LocalDate, flow: DailyFlow?, onResult: (String?) -> Unit = {}) {
+        viewModelScope.launch { onResult(repo.setPeriodDay(date, flow)) }
+    }
+
     /** Records or clears (null) the flow for one day of a logged period. */
     fun saveDailyFlow(periodId: String, date: LocalDate, flow: DailyFlow?, onResult: (String?) -> Unit = {}) =
         viewModelScope.launch { onResult(repo.saveDailyFlow(periodId, date, flow)) }
