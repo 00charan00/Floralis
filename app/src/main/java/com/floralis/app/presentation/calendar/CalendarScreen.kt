@@ -108,40 +108,33 @@ fun CalendarScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                                 val periodAlpha = when (dayFlow) { null -> 1f; DailyFlow.NONE -> 0f; DailyFlow.SPOTTING -> .38f; DailyFlow.LIGHT -> .58f; DailyFlow.MEDIUM -> .8f; DailyFlow.HEAVY -> 1f }
                                 // Phases are a thin bar under the day, never a fill, so they can't be mistaken for period days.
                                 val phase = if (firstStart != null && !date.isBefore(firstStart)) engine.phaseOn(date)?.phase else null
-                                val phaseBar = when (phase) {
-                                    Phase.MENSTRUAL -> colors.periodActual; Phase.FOLLICULAR -> FollicularColor
-                                    Phase.OVULATION -> colors.ovulation; Phase.LUTEAL -> LutealColor; null -> null
-                                }
                                 val bg = when {
                                     isPeriod -> colors.periodActual.copy(alpha = periodAlpha); isPredicted -> colors.periodPredicted; isOv -> colors.ovulation
                                     else -> Color.Transparent
                                 }
                                 val onDark = (isPeriod && periodAlpha >= .8f) || (!isPeriod && isOv)
-                                val fg = if (onDark) Color.White else MaterialTheme.colorScheme.onSurface
-                                Column(
-                                    Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(bg)
-                                        .clickable { selected = date }
-                                        .then(when {
-                                            date == today -> Modifier.androidxBorder(MaterialTheme.colorScheme.primary)
-                                            dayFlow == DailyFlow.NONE -> Modifier.androidxBorder(colors.periodActual)
-                                            else -> Modifier
-                                        })
-                                        .padding(top = 4.dp, bottom = 3.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("${date.dayOfMonth}", color = fg, fontWeight = if (date == today) FontWeight.Bold else FontWeight.Normal, fontSize = 14.sp)
-                                    }
-                                    Text(moods.firstOrNull()?.emoji ?: "", fontSize = 13.sp)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.height(6.dp)) {
-                                        if (dateStr in weightDates) Box(Modifier.size(5.dp).clip(CircleShape).background(WeighInColor))
-                                        if (dateStr in symptomDates) Box(Modifier.size(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = .6f)))
-                                        if (fertileOn && fertility.fertilityOn(date) == FertilityEstimate.POTENTIALLY_FERTILE) Box(Modifier.size(5.dp).clip(CircleShape).background(colors.fertileMark))
-                                        if (fertileOn && isSafeDay(fertility, engine, date)) Box(Modifier.size(5.dp).clip(CircleShape).background(SafeColor))
-                                        if (isPeriod && !recorded) Box(Modifier.size(5.dp).border(1.dp, Color.White, CircleShape))
-                                    }
-                                    Box(Modifier.fillMaxWidth(.7f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(phaseBar ?: Color.Transparent))
+                                // The same colour as the cell would vanish, so use white for the bar on a dark fill.
+                                val phaseBar = when (phase) {
+                                    Phase.MENSTRUAL -> if (onDark) Color.White else colors.periodActual
+                                    Phase.FOLLICULAR -> if (onDark) Color.White else FollicularColor
+                                    Phase.OVULATION -> if (onDark) Color.White else colors.ovulation
+                                    Phase.LUTEAL -> if (onDark) Color.White else LutealColor
+                                    null -> null
                                 }
+                                DayCell(
+                                    DayCellStyle(
+                                        day = date.dayOfMonth, fill = bg, darkFill = onDark, isToday = date == today,
+                                        outline = if (dayFlow == DailyFlow.NONE) colors.periodActual else null,
+                                        mood = moods.firstOrNull()?.emoji ?: "",
+                                        dots = listOfNotNull(
+                                            WeighInColor.takeIf { dateStr in weightDates },
+                                            MaterialTheme.colorScheme.primary.copy(alpha = .6f).takeIf { dateStr in symptomDates },
+                                            colors.fertileMark.takeIf { fertileOn && fertility.fertilityOn(date) == FertilityEstimate.POTENTIALLY_FERTILE },
+                                            SafeColor.takeIf { fertileOn && isSafeDay(fertility, engine, date) },
+                                        ),
+                                        openRing = isPeriod && !recorded, phaseBar = phaseBar,
+                                    ),
+                                ) { selected = date }
                             }
                         }
                     }
@@ -171,8 +164,6 @@ private val WeighInColor = Color(0xFF3F9AA8)
 private val SafeColor = Color(0xFF4FA36B)
 private val FollicularColor = Color(0xFFE8A0B8)
 private val LutealColor = Color(0xFFC9B3E8)
-
-private fun Modifier.androidxBorder(c: Color) = this.border(BorderStroke(2.dp, c), RoundedCornerShape(14.dp))
 
 @Composable
 private fun Legend(showFertile: Boolean) {

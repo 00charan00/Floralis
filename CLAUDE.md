@@ -115,6 +115,7 @@ Run from the repo root (Windows: `.\gradlew.bat`).
 - **Calendar look:**
   - Phases are a thin bar under each day, never a cell fill, both in the app and in the PNG export. A light phase tint looked identical to "Predicted", and users read it as predicted period days.
   - Cell fills are only: logged period (alpha by flow), predicted period, estimated ovulation day.
+  - The day cell is `DayCell` (`CalendarDayCell.kt`, with a `@Preview`). The phase bar is pinned to the bottom and the emoji/dots take the space in between. An earlier `SpaceBetween` layout pushed the bar out of the fixed-height cell, so no phases showed. When changing the cell, render the preview to check the bar is visible. `PhaseCoverageTest` checks the data side.
 
 **Safe days / fertile window** (`Settings.showSafeDays`, off by default; turning it on shows a disclaimer)
 - `FertilityEstimator.assess` uses either the Standard Days Method (days 8–19, cycles 26–32) or the WHO Calendar Rhythm Method (shortest − 18 / longest − 11 over 6 cycles). The two are never combined and no margins are added.
