@@ -29,8 +29,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.floralis.app.data.models.*
 import com.floralis.app.data.repository.FloralisRepository
 import com.floralis.app.domain.Dates
-import com.floralis.app.domain.cycle.DayChance
-import com.floralis.app.domain.cycle.SafeDayStatus
+import com.floralis.app.domain.cycle.FertilityAvailability
+import com.floralis.app.domain.cycle.FertilityEstimate
+import com.floralis.app.domain.cycle.FertilityEstimator
+import com.floralis.app.domain.cycle.MenstrualStatus
+import com.floralis.app.domain.cycle.PeriodDays
 import com.floralis.app.presentation.MainViewModel
 import com.floralis.app.ui.components.*
 import com.floralis.app.ui.theme.LocalFloralisColors
@@ -48,8 +51,9 @@ fun CalendarScreen(vm: MainViewModel) {
     var month by remember { mutableStateOf(YearMonth.from(today)) }
     var selected by remember { mutableStateOf<LocalDate?>(null) }
     val colors = LocalFloralisColors.current
-    val safeStatus = remember(engine, today) { engine.safeDayStatus(today) }
-    val safeOn = data.settings.showSafeDays && safeStatus == SafeDayStatus.AVAILABLE
+    // Recognised calendar methods on validated history; independent of the period colouring and of CycleEngine's predictions.
+    val fertility = remember(data.periods, today) { FertilityEstimator.assess(data.periods, today) }
+    val fertileOn = data.settings.showSafeDays && fertility.availability == FertilityAvailability.AVAILABLE
 
     // Pre-index by date so each cell is O(1).
     val moodsByDate = remember(data.moods) { data.moods.groupBy { it.date } }
@@ -92,23 +96,35 @@ fun CalendarScreen(vm: MainViewModel) {
                                 val dateStr = date.toString()
                                 val moods = moodsByDate[dateStr].orEmpty()
                                 val hasStar = eventsByDate[dateStr].orEmpty().any { it.important }
-                                val bg = when { isPeriod -> colors.periodActual; isPredicted -> colors.periodPredicted; isOv -> colors.ovulation; safeOn && !date.isBefore(today) && engine.chanceOn(date) == DayChance.LOWER -> colors.safer; else -> Color.Transparent }
-                                val fg = if (isPeriod || isOv) Color.White else MaterialTheme.colorScheme.onSurface
+                                // Flow intensity: a deeper pink for heavier flow. No fill + outline = flow recorded as none;
+                                // full pink with an open ring below = nothing recorded yet for that day.
+                                val dayFlow = if (isPeriod) data.periods.firstOrNull { PeriodDays.bounds(it)?.contains(date) == true }?.let { PeriodDays.flowOn(it, date) } else null
+                                val recorded = dayFlow != null
+                                val periodAlpha = when (dayFlow) { null -> 1f; DailyFlow.NONE -> 0f; DailyFlow.SPOTTING -> .38f; DailyFlow.LIGHT -> .58f; DailyFlow.MEDIUM -> .8f; DailyFlow.HEAVY -> 1f }
+                                val bg = when { isPeriod -> colors.periodActual.copy(alpha = periodAlpha); isPredicted -> colors.periodPredicted; isOv -> colors.ovulation; else -> Color.Transparent }
+                                val onDark = (isPeriod && periodAlpha >= .8f) || (!isPeriod && isOv)
+                                val fg = if (onDark) Color.White else MaterialTheme.colorScheme.onSurface
                                 Column(
                                     Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(bg)
                                         .clickable { selected = date }
-                                        .then(if (date == today) Modifier.androidxBorder(MaterialTheme.colorScheme.primary) else Modifier)
+                                        .then(when {
+                                            date == today -> Modifier.androidxBorder(MaterialTheme.colorScheme.primary)
+                                            dayFlow == DailyFlow.NONE -> Modifier.androidxBorder(colors.periodActual)
+                                            else -> Modifier
+                                        })
                                         .padding(vertical = 4.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("${date.dayOfMonth}", color = fg, fontWeight = if (date == today) FontWeight.Bold else FontWeight.Normal, fontSize = 14.sp)
-                                        if (hasStar) Icon(Icons.Default.Star, "Important event", Modifier.size(10.dp), tint = if (isPeriod || isOv) Color.White else Color(0xFFE0A100))
+                                        if (hasStar) Icon(Icons.Default.Star, "Important event", Modifier.size(10.dp), tint = if (onDark) Color.White else Color(0xFFE0A100))
                                     }
                                     Text(moods.firstOrNull()?.emoji ?: "", fontSize = 13.sp)
                                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.height(6.dp)) {
                                         if (dateStr in weightDates) Box(Modifier.size(5.dp).clip(CircleShape).background(WeighInColor))
                                         if (dateStr in symptomDates) Box(Modifier.size(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = .6f)))
+                                        if (fertileOn && fertility.fertilityOn(date) == FertilityEstimate.POTENTIALLY_FERTILE) Box(Modifier.size(5.dp).clip(CircleShape).background(colors.fertileMark))
+                                        if (isPeriod && !recorded) Box(Modifier.size(5.dp).border(1.dp, Color.White, CircleShape))
                                     }
                                 }
                             }
@@ -118,10 +134,13 @@ fun CalendarScreen(vm: MainViewModel) {
             }
         }
         Spacer(Modifier.height(10.dp))
-        Legend(showSafer = safeOn)
+        Legend(showFertile = fertileOn)
+        if (data.periods.any { it.dailyFlow.isNotEmpty() } || data.periods.isNotEmpty()) {
+            Text("Period days: a deeper pink means heavier flow; an outline means no flow; an open ring means flow isn't recorded yet. Tap a period day to record it.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+        }
         if (data.settings.showSafeDays) {
             Text(
-                if (safeOn) "Green days are estimated lower-chance days. ${SafeDayText.DISCLAIMER}" else safeStatus.explanation,
+                if (fertileOn) "Orange dots mark days that are potentially fertile (${fertility.method?.label}). Other days are not safe days. ${SafeDayText.DISCLAIMER}" else "${SafeDayText.label(FertilityEstimate.UNKNOWN)}. ${fertility.explanation}",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp),
             )
         }
@@ -141,7 +160,7 @@ private val WeighInColor = Color(0xFF3F9AA8)
 private fun Modifier.androidxBorder(c: Color) = this.border(BorderStroke(2.dp, c), RoundedCornerShape(14.dp))
 
 @Composable
-private fun Legend(showSafer: Boolean) {
+private fun Legend(showFertile: Boolean) {
     val c = LocalFloralisColors.current
     @Composable fun item(color: Color, label: String) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -149,8 +168,8 @@ private fun Legend(showSafer: Boolean) {
         }
     }
     FlowRowCompat {
-        item(c.periodActual, "Period"); item(c.periodPredicted, "Predicted"); item(c.ovulation, "Est. ovulation")
-        if (showSafer) item(c.safer, "Lower chance (est.)")
+        item(c.periodActual, "Period"); item(c.periodPredicted, "Predicted"); item(c.ovulation, "Rough ovulation guess")
+        if (showFertile) item(c.fertileMark, "Potentially fertile (est.)")
         item(WeighInColor, "Weigh-in"); item(Color(0xFFE0A100), "★ Event")
     }
 }
@@ -173,6 +192,10 @@ private fun DayDetail(vm: MainViewModel, date: LocalDate) {
     val weight = data.weights.firstOrNull { it.date == ds }
     val events = data.events.filter { it.date == ds }
     val info = engine.phaseOn(date)
+    val today = LocalDate.now()
+    val fertility = remember(data.periods, today) { FertilityEstimator.assess(data.periods, today) }
+    // The logged period this day belongs to (if any), for per-day flow.
+    val flowPeriod = period?.let { p -> data.periods.firstOrNull { it.id == p.id } }?.takeIf { PeriodDays.bounds(it)?.contains(date) == true }
     var message by remember { mutableStateOf<String?>(null) }
     var showEvent by remember { mutableStateOf<CalendarEvent?>(null) }
     var showMood by remember { mutableStateOf(false) }
@@ -183,13 +206,16 @@ private fun DayDetail(vm: MainViewModel, date: LocalDate) {
             val status = when {
                 period != null -> "Period day (logged)"
                 engine.isPredictedPeriodDay(date) -> "Predicted period day — an estimate"
-                engine.isEstimatedOvulation(date) -> "Estimated ovulation — an estimate"
-                engine.isFertile(date) -> "Estimated fertile window — an estimate, not contraception guidance"
+                engine.isEstimatedOvulation(date) -> "Rough ovulation guess — educational only, not a guide to fertility"
                 else -> null
             }
             status?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-            if (data.settings.showSafeDays && !date.isBefore(java.time.LocalDate.now()) && engine.safeDayStatus(java.time.LocalDate.now()) == SafeDayStatus.AVAILABLE) {
-                engine.chanceOn(date)?.let { Text("${SafeDayText.label(it)} (estimate)", style = MaterialTheme.typography.bodySmall) }
+            if (data.settings.showSafeDays) {
+                // Menstrual status and fertility estimate are separate facts: one never overrides the other.
+                val day = fertility.on(date)
+                Text(SafeDayText.label(day.menstrual) ?: if (day.menstrual == MenstrualStatus.NOT_PERIOD) "Not a recorded period day" else "Menstrual status unknown", style = MaterialTheme.typography.bodySmall)
+                Text("Fertility estimate: ${SafeDayText.label(day.fertility)}", style = MaterialTheme.typography.bodySmall)
+                Text(if (fertility.availability == FertilityAvailability.AVAILABLE) SafeDayText.PREGNANCY_STILL_POSSIBLE else fertility.explanation, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             info?.let { Text("Cycle day ${it.cycleDay} · ${it.phase.label}${if (it.estimated) " (estimated)" else ""}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -204,12 +230,18 @@ private fun DayDetail(vm: MainViewModel, date: LocalDate) {
                     SoftButton("Remove record", { vm.deletePeriod(loggedPeriod.id); message = null })
                 }
             }
-            if (loggedPeriod != null && loggedPeriod.start == ds) {
-                var flow by remember(loggedPeriod.id) { mutableStateOf(loggedPeriod.flow) }
-                Text("Flow", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
-                FlowRowCompat {
-                    Flow.entries.forEach { f -> SoftChip(f.label, flow == f.name, { flow = f.name; vm.savePeriod(loggedPeriod.copy(flow = f.name, spotting = f == Flow.SPOTTING)) { message = it } }) }
-                }
+            if (flowPeriod != null) {
+                val current = PeriodDays.flowOn(flowPeriod, date)
+                val editable = PeriodDays.editable(flowPeriod, today)?.contains(date) == true
+                Text("Flow on ${date.format(Dates.dayMonth)}: ${current?.label ?: "not yet recorded"}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+                if (editable) {
+                    FlowRowCompat {
+                        // Tapping the selected option again clears it back to "not yet recorded".
+                        DailyFlow.entries.forEach { f ->
+                            SoftChip(f.label, current == f, { vm.saveDailyFlow(flowPeriod.id, date, if (current == f) null else f) { message = it } })
+                        }
+                    }
+                } else Text("You can record flow once this day has arrived.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         item {
@@ -233,7 +265,8 @@ private fun DayDetail(vm: MainViewModel, date: LocalDate) {
         }
         if (weight != null) item {
             Text("Weight", style = MaterialTheme.typography.titleMedium)
-            Text("⚖️ ${"%.1f".format(weight.kg)} kg", style = MaterialTheme.typography.bodyMedium)
+            // The value lives in Weight & BMI; the cycle calendar only notes that a weigh-in happened.
+            Text("⚖️ Weigh-in logged (see Weight & BMI)", style = MaterialTheme.typography.bodyMedium)
         }
         item {
             Text("Events & notes", style = MaterialTheme.typography.titleMedium)

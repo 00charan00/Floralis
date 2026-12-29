@@ -3,6 +3,7 @@ package com.floralis.app.data.repository
 import android.content.Context
 import com.floralis.app.data.local.JsonStore
 import com.floralis.app.data.models.*
+import com.floralis.app.domain.cycle.PeriodDays
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,7 +45,8 @@ class FloralisRepository(val filesDir: File) {
         val s = store
         val profile = s.read(PROFILE, ProfileFile.serializer()) { ProfileFile() }.data
         val settings = s.read(SETTINGS, SettingsFile.serializer()) { SettingsFile() }.data
-        val periods = s.read(PERIODS, PeriodsFile.serializer()) { PeriodsFile() }.items
+        // Flow entries that no longer belong to their period (e.g. from a hand-edited or restored file) are ignored.
+        val periods = s.read(PERIODS, PeriodsFile.serializer()) { PeriodsFile() }.items.map { PeriodDays.pruned(it) }
         val moods = s.read(MOODS, MoodsFile.serializer()) { MoodsFile() }
         val symptoms = s.read(SYMPTOMS, SymptomsFile.serializer()) { SymptomsFile() }
         val weights = s.read(WEIGHTS, WeightsFile.serializer()) { WeightsFile() }.items
@@ -79,13 +81,30 @@ class FloralisRepository(val filesDir: File) {
     suspend fun savePeriod(record: PeriodRecord): String? = publishLock.withLock {
         val err = validatePeriod(record, _data.value.periods)
         if (err != null) return@withLock err
+        // Changing a period's dates keeps the flow of days that stay in it and drops flow for days that leave it.
+        val clean = PeriodDays.pruned(record)
         val items = store.update(PERIODS, PeriodsFile.serializer(), { PeriodsFile() }) { f ->
-            val without = f.items.filterNot { it.id == record.id }
-            f.copy(items = (without + record).sortedBy { it.start })
+            val without = f.items.filterNot { it.id == clean.id }
+            f.copy(items = (without + clean).sortedBy { it.start })
         }.items
         publish { it.copy(periods = items) }
         null
     }
+
+    /**
+     * Records (or with a null [flow], clears) the flow for one day of a logged period. The date must belong to that period.
+     * Returns an error message or null.
+     */
+    suspend fun saveDailyFlow(periodId: String, date: java.time.LocalDate, flow: DailyFlow?, today: java.time.LocalDate = java.time.LocalDate.now()): String? =
+        publishLock.withLock {
+            val current = _data.value.periods.firstOrNull { it.id == periodId } ?: return@withLock "That period no longer exists."
+            val updated = PeriodDays.withFlow(current, date, flow, today) ?: return@withLock "Flow can only be recorded for days of this period that have started."
+            val items = store.update(PERIODS, PeriodsFile.serializer(), { PeriodsFile() }) { f ->
+                f.copy(items = f.items.map { if (it.id == periodId) updated else it })
+            }.items
+            publish { it.copy(periods = items) }
+            null
+        }
 
     suspend fun deletePeriod(id: String) = publishLock.withLock {
         val items = store.update(PERIODS, PeriodsFile.serializer(), { PeriodsFile() }) { f ->
@@ -212,14 +231,14 @@ class FloralisRepository(val filesDir: File) {
         val s = store
         s.write(PROFILE, ProfileFile.serializer(), ProfileFile(data = snapshot.profile))
         s.write(SETTINGS, SettingsFile.serializer(), SettingsFile(data = snapshot.settings))
-        s.write(PERIODS, PeriodsFile.serializer(), PeriodsFile(items = snapshot.periods))
+        s.write(PERIODS, PeriodsFile.serializer(), PeriodsFile(items = snapshot.periods.map { PeriodDays.pruned(it) }))
         s.write(MOODS, MoodsFile.serializer(), MoodsFile(items = snapshot.moods, custom = snapshot.customMoods))
         s.write(SYMPTOMS, SymptomsFile.serializer(), SymptomsFile(items = snapshot.symptoms, custom = snapshot.customSymptoms))
         s.write(WEIGHTS, WeightsFile.serializer(), WeightsFile(items = snapshot.weights))
         s.write(MEDS, MedicationsFile.serializer(), MedicationsFile(items = snapshot.medications, logs = snapshot.medicationLogs))
         s.write(REMINDERS, RemindersFile.serializer(), RemindersFile(items = snapshot.reminders))
         s.write(EVENTS, EventsFile.serializer(), EventsFile(items = snapshot.events))
-        publish { snapshot }
+        publish { snapshot.copy(periods = snapshot.periods.map { PeriodDays.pruned(it) }) }
     }
 
     /** Permanently deletes all records and settings. */

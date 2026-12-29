@@ -4,7 +4,10 @@ import com.floralis.app.data.models.AppData
 import com.floralis.app.data.models.Profile
 import com.floralis.app.data.models.Settings
 import com.floralis.app.data.models.WeightEntry
+import com.floralis.app.data.models.HeightEntry
+import com.floralis.app.domain.health.AsianBmiRange
 import com.floralis.app.domain.health.Bmi
+import com.floralis.app.domain.health.BmiAgeNote
 import com.floralis.app.domain.health.BmiCategory
 import com.floralis.app.notifications.Notifier
 import org.junit.Assert.*
@@ -16,32 +19,129 @@ class BmiTest {
     private val today = LocalDate.of(2026, 6, 15)
     private fun w(date: String, kg: Float) = WeightEntry(date, date, kg)
 
-    @Test fun bmiFormula() {
-        assertEquals(22.0f, Bmi.value(60f, 165.15f)!!, 0.05f)   // 60 / 1.6515^2
-        assertEquals(24.99f, Bmi.value(68f, 165f)!!, 0.05f)
-        assertEquals(20.4f, Bmi.value(50f, 156.5f)!!, 0.1f)
+    @Test fun bmiFormulaIsKgOverMetresSquared() {
+        assertEquals(60.0 / (1.65 * 1.65), Bmi.value(60f, 165f)!!, 1e-9)
+        assertEquals(60.0 * 10000 / (165.0 * 165.0), Bmi.value(60f, 165f)!!, 1e-9)   // the cm form is identical
+        assertEquals(22.0386, Bmi.value(60f, 165f)!!, 1e-4)
+    }
+
+    @Test fun fractionalHeightAndWeightKeepPrecision() {
+        assertEquals(58.5 * 10000 / (162.5 * 162.5), Bmi.value(58.5f, 162.5f)!!, 1e-9)
+        assertEquals(60.0 * 10000 / (165.15 * 165.15), Bmi.value(60f, 165.15f)!!, 1e-9)
+        // No integer division anywhere: 70 kg at 175 cm is 22.857..., not 22.
+        assertEquals(22.857142857, Bmi.value(70f, 175f)!!, 1e-8)
+    }
+
+    @Test fun classificationUsesTheUnroundedValue() {
+        // 76.5 kg at 175 cm = 24.98: displays as "25.0" but is below 25, so it stays in the normal range.
+        val v = Bmi.value(76.5f, 175f)!!
+        assertTrue(v < 25.0); assertEquals("25.0", "%.1f".format(v))
+        assertEquals(BmiCategory.NORMAL, Bmi.category(v))
     }
 
     @Test fun invalidInputsGiveNoBmi() {
         assertNull(Bmi.value(60f, 0f)); assertNull(Bmi.value(60f, 50f)); assertNull(Bmi.value(60f, 300f))
         assertNull(Bmi.value(5f, 165f)); assertNull(Bmi.value(500f, 165f))
+        assertNull(Bmi.value(-60f, 165f)); assertNull(Bmi.value(60f, -165f)); assertNull(Bmi.value(0f, 165f))
+        assertNull(Bmi.value(Float.NaN, 165f)); assertNull(Bmi.value(60f, Float.NaN))
+        assertNull(Bmi.value(Float.POSITIVE_INFINITY, 165f)); assertNull(Bmi.value(60f, Float.POSITIVE_INFINITY))
         assertNull(Bmi.result(60f, null, 30))
     }
 
-    @Test fun whoCategoryBoundaries() {
-        assertEquals(BmiCategory.UNDERWEIGHT, Bmi.category(18.49f))
-        assertEquals(BmiCategory.HEALTHY, Bmi.category(18.5f))
-        assertEquals(BmiCategory.HEALTHY, Bmi.category(24.99f))
-        assertEquals(BmiCategory.OVERWEIGHT, Bmi.category(25f))
-        assertEquals(BmiCategory.OVERWEIGHT, Bmi.category(29.99f))
-        assertEquals(BmiCategory.OBESE, Bmi.category(30f))
+    @Test fun whoInternationalBoundaries() {
+        assertEquals(BmiCategory.UNDERWEIGHT, Bmi.category(18.4999))
+        assertEquals(BmiCategory.NORMAL, Bmi.category(18.5))
+        assertEquals(BmiCategory.NORMAL, Bmi.category(24.9999))
+        assertEquals(BmiCategory.OVERWEIGHT, Bmi.category(25.0))
+        assertEquals(BmiCategory.OVERWEIGHT, Bmi.category(29.9999))
+        assertEquals(BmiCategory.OBESE_I, Bmi.category(30.0))
+        assertEquals(BmiCategory.OBESE_I, Bmi.category(34.9999))
+        assertEquals(BmiCategory.OBESE_II, Bmi.category(35.0))
+        assertEquals(BmiCategory.OBESE_II, Bmi.category(39.9999))
+        assertEquals(BmiCategory.OBESE_III, Bmi.category(40.0))
+        assertEquals(BmiCategory.OBESE_III, Bmi.category(55.0))
     }
 
-    @Test fun noCategoryUnder18ButValueStillShown() {
-        val child = Bmi.result(40f, 150f, 15)!!
-        assertNull(child.category); assertTrue(child.value > 0)
-        assertNotNull(Bmi.result(60f, 165f, 18)!!.category)
-        assertNotNull(Bmi.result(60f, 165f, null)!!.category) // unknown age: show the adult guide
+    @Test fun exactBoundaryValuesFromRealInputs() {
+        // At 200 cm the BMI is kg / 4, so these land exactly on the cut-offs.
+        fun cat(kg: Float) = Bmi.category(Bmi.value(kg, 200f)!!)
+        assertEquals(BmiCategory.NORMAL, cat(74f))        // 18.5
+        assertEquals(BmiCategory.OVERWEIGHT, cat(100f))   // 25
+        assertEquals(BmiCategory.OBESE_I, cat(120f))      // 30
+        assertEquals(BmiCategory.OBESE_II, cat(140f))     // 35
+        assertEquals(BmiCategory.OBESE_III, cat(160f))    // 40
+    }
+
+    @Test fun asianThresholdsAreSeparateFromWho() {
+        assertEquals(AsianBmiRange.UNDERWEIGHT, Bmi.asianRange(18.4999))
+        assertEquals(AsianBmiRange.BELOW_INCREASED_RISK, Bmi.asianRange(18.5))
+        assertEquals(AsianBmiRange.BELOW_INCREASED_RISK, Bmi.asianRange(22.9999))
+        assertEquals(AsianBmiRange.INCREASED_RISK, Bmi.asianRange(23.0))
+        assertEquals(AsianBmiRange.INCREASED_RISK, Bmi.asianRange(27.4999))
+        assertEquals(AsianBmiRange.HIGHER_RISK, Bmi.asianRange(27.5))
+        // 24 is "overweight"? No: normal internationally, increased-risk on the Asian scale. Both are reported, neither replaces the other.
+        val r = Bmi.result(69.12f, 170f, 30)!!   // BMI 23.9
+        assertEquals(BmiCategory.NORMAL, r.category); assertEquals(AsianBmiRange.INCREASED_RISK, r.asian)
+    }
+
+    @Test fun adultCategoriesOnlyFromTwenty() {
+        val teen = Bmi.result(55f, 165f, 19)!!
+        assertNull(teen.category); assertNull(teen.asian); assertEquals(BmiAgeNote.UNDER_20_NOT_CLASSIFIED, teen.ageNote); assertTrue(teen.value > 0)
+        val adult = Bmi.result(60f, 165f, 20)!!
+        assertNotNull(adult.category); assertNotNull(adult.asian); assertEquals(BmiAgeNote.ADULT, adult.ageNote)
+        assertNull(Bmi.result(12f.coerceAtLeast(20f), 165f, 1))                  // under 2: nothing
+        assertNull(Bmi.result(20f, 100f, 1))
+        assertNull(Bmi.result(20f, 100f, 2)!!.category)                           // 2 to 19: number only
+        val unknown = Bmi.result(60f, 165f, null)!!
+        assertNotNull(unknown.category); assertEquals(BmiAgeNote.AGE_UNKNOWN_ASSUMED_ADULT, unknown.ageNote)   // flagged, not silent
+    }
+
+    // ---- height over time ----
+    @Test fun eachWeightUsesTheHeightInEffectOnItsDate() {
+        val p = Profile(heightCm = 170f, heightHistory = listOf(HeightEntry(Bmi.BASELINE, 165f), HeightEntry("2026-03-01", 170f)))
+        assertEquals(165f, Bmi.heightOn(p, LocalDate.of(2026, 2, 28)))   // never the later height
+        assertEquals(170f, Bmi.heightOn(p, LocalDate.of(2026, 3, 1)))
+        assertEquals(170f, Bmi.heightOn(p, LocalDate.of(2026, 6, 1)))
+        val first = Profile(heightCm = 160f, heightHistory = listOf(HeightEntry("2026-01-01", 160f)))
+        assertEquals(160f, Bmi.heightOn(first, LocalDate.of(2025, 6, 1)))   // first measurement stands for earlier dates
+        assertEquals(165f, Bmi.heightOn(Profile(heightCm = 165f), LocalDate.of(2020, 1, 1)))   // data from earlier versions
+        assertNull(Bmi.heightOn(Profile(), today))
+    }
+
+    @Test fun changingHeightKeepsEarlierEntriesOnTheirOldHeight() {
+        val legacy = Profile(heightCm = 165f)
+        val updated = Bmi.withHeight(legacy, 170f, LocalDate.of(2026, 3, 1))
+        assertEquals(170f, updated.heightCm)
+        assertEquals(listOf(Bmi.BASELINE, "2026-03-01"), updated.heightHistory.map { it.date })
+        val weights = listOf(w("2026-02-01", 65f), w("2026-04-01", 65f))
+        val before = Bmi.value(65f, Bmi.heightOn(updated, LocalDate.parse(weights[0].date))!!)!!
+        val after = Bmi.value(65f, Bmi.heightOn(updated, LocalDate.parse(weights[1].date))!!)!!
+        assertEquals(65.0 * 10000 / (165.0 * 165.0), before, 1e-9); assertEquals(65.0 * 10000 / (170.0 * 170.0), after, 1e-9)
+        // Same day again replaces rather than duplicates.
+        assertEquals(2, Bmi.withHeight(updated, 171f, LocalDate.of(2026, 3, 1)).heightHistory.size)
+    }
+
+    @Test fun heightCorrectionRewritesTheWholeHistory() {
+        val p = Bmi.withHeight(Bmi.withHeight(Profile(heightCm = 165f), 170f, LocalDate.of(2026, 3, 1)), 175f, LocalDate.of(2026, 6, 1), correction = true)
+        assertEquals(175f, p.heightCm); assertEquals(1, p.heightHistory.size)
+        assertEquals(175f, Bmi.heightOn(p, LocalDate.of(2026, 1, 1)))
+    }
+
+    @Test fun bmiRecalculatesAfterWeightAndHeightEdits() {
+        val profile = Profile(heightCm = 165f, dateOfBirth = "1995-01-01")
+        val a = Bmi.summary(listOf(w("2026-06-14", 60f)), profile, today).bmi!!.value
+        val weightEdited = Bmi.summary(listOf(w("2026-06-14", 66f)), profile, today).bmi!!.value
+        assertNotEquals(a, weightEdited, 1e-6)
+        val heightFixed = Bmi.summary(listOf(w("2026-06-14", 60f)), Bmi.withHeight(profile, 170f, today, correction = true), today).bmi!!.value
+        assertEquals(60.0 * 10000 / (170.0 * 170.0), heightFixed, 1e-9)
+    }
+
+    @Test fun oldJsonWithoutNewFieldsStillLoads() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val p = json.decodeFromString<Profile>("""{"name":"Sam","heightCm":165.0,"onboarded":true}""")
+        assertTrue(p.heightHistory.isEmpty()); assertEquals(165f, Bmi.heightOn(p, today))
+        val period = json.decodeFromString<com.floralis.app.data.models.PeriodRecord>("""{"id":"a","start":"2026-01-01","flow":"HEAVY"}""")
+        assertTrue(period.dailyFlow.isEmpty())
     }
 
     @Test fun ageFromDob() {
@@ -62,7 +162,7 @@ class BmiTest {
         val weights = listOf(w("2026-04-15", 62f), w("2026-05-15", 61f), w("2026-06-14", 60f))
         val s = Bmi.summary(weights, Profile(heightCm = 165f, dateOfBirth = "1995-01-01"), today)
         assertEquals(60f, s.latest!!.kg); assertEquals(-1f, s.changeSinceLastMonthKg!!, 0.01f); assertEquals(-2f, s.changeSinceFirstKg!!, 0.01f)
-        assertEquals(22.0f, s.bmi!!.value, 0.1f); assertEquals(BmiCategory.HEALTHY, s.bmi!!.category)
+        assertEquals(22.0, s.bmi!!.value, 0.1); assertEquals(BmiCategory.NORMAL, s.bmi!!.category)
         assertFalse(s.dueForUpdate); assertEquals(LocalDate.of(2026, 7, 14), s.nextDue)
     }
 

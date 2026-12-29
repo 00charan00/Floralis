@@ -25,6 +25,7 @@ import com.floralis.app.presentation.medication.MedicationScreen
 import com.floralis.app.presentation.period.PeriodScreen
 import com.floralis.app.presentation.reports.ReportsScreen
 import com.floralis.app.presentation.weight.WeightScreen
+import com.floralis.app.presentation.wellness.SexualWellnessScreen
 import com.floralis.app.presentation.settings.SettingsScreen
 import com.floralis.app.presentation.sharing.ShareExportScreen
 
@@ -33,6 +34,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val PERIOD = "period"; const val WEIGHT = "weight"; const val INSIGHTS = "insights"
     const val MEDS = "meds"; const val REPORTS = "reports"; const val SHARE = "share"; const val BACKUP = "backup"
+    const val WELLNESS = "wellness"
     val tabs = listOf(HOME, CALENDAR, CHECKIN, SETTINGS)
 }
 
@@ -115,6 +117,7 @@ fun FloralisNav(vm: MainViewModel, nav: NavHostController, pendingRoute: String?
             composable(Routes.REPORTS) { ReportsScreen(vm, back, ::go) }
             composable(Routes.SHARE) { ShareExportScreen(vm, back) }
             composable(Routes.BACKUP) { BackupScreen(vm, back) }
+            composable(Routes.WELLNESS) { SexualWellnessScreen(back) }
         }
     }
 }

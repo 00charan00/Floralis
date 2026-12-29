@@ -17,8 +17,17 @@ data class Profile(
     val lastPeriodStart: IsoDate? = null,
     /** Height in centimetres; used with logged weights to compute BMI. */
     val heightCm: Float? = null,
+    /**
+     * Height measurements over time, so each weight uses the height in effect on its own date. [heightCm] always holds the
+     * latest value. Empty for data saved by earlier versions, in which case [heightCm] applies to every date.
+     */
+    val heightHistory: List<HeightEntry> = emptyList(),
     val onboarded: Boolean = false,
 )
+
+/** A height measurement that applies from [date] onwards. */
+@Serializable
+data class HeightEntry(val date: IsoDate, val cm: Float)
 
 @Serializable
 data class Settings(
@@ -55,6 +64,11 @@ data class PeriodRecord(
     val flow: String = "MEDIUM",
     val spotting: Boolean = false,
     val notes: String = "",
+    /**
+     * Flow recorded for individual days of this period (ISO date -> [DailyFlow] name). A date that is absent has not been
+     * recorded; "NONE" means the user explicitly recorded no flow. Keys are always within the period's own dates.
+     */
+    val dailyFlow: Map<IsoDate, String> = emptyMap(),
 )
 
 @Serializable
@@ -168,6 +182,9 @@ data class AppData(
 )
 
 enum class Flow(val label: String) { SPOTTING("Spotting"), LIGHT("Light"), MEDIUM("Medium"), HEAVY("Heavy") }
+
+/** Flow on one day of a period. Not recorded is the absence of an entry, which is different from [NONE]. */
+enum class DailyFlow(val label: String) { NONE("None"), SPOTTING("Spotting"), LIGHT("Light"), MEDIUM("Medium"), HEAVY("Heavy") }
 enum class Severity(val label: String) { MILD("Mild"), MODERATE("Moderate"), SEVERE("Severe") }
 enum class Phase(val label: String) { MENSTRUAL("Menstrual"), FOLLICULAR("Follicular"), OVULATION("Ovulation"), LUTEAL("Luteal") }
 

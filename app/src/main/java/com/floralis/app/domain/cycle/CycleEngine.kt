@@ -10,17 +10,6 @@ enum class Confidence(val label: String) {
     NONE("No history yet"), LOW("Low confidence"), MEDIUM("Moderate confidence"), HIGH("Good confidence")
 }
 
-/** Whether safe-day estimates can honestly be shown, and if not, why. */
-enum class SafeDayStatus(val explanation: String) {
-    AVAILABLE(""),
-    NEED_MORE_CYCLES("Safe-day estimates need at least 3 completed cycles in your log. Keep logging your periods and they'll appear."),
-    IRREGULAR("Your recent cycle lengths vary by more than a week, so a calendar estimate wouldn't be reliable for you."),
-    PERIOD_LATE("Your period is later than predicted, so estimates are paused until you log it."),
-}
-
-/** Estimated chance of pregnancy on a given day if there is unprotected sex. */
-enum class DayChance { PERIOD, LOWER, HIGHER }
-
 data class CycleStats(
     val cycleLengths: List<Int>,          // between consecutive period starts (valid only)
     val periodLengths: List<Int>,         // days, inclusive
@@ -58,9 +47,6 @@ class CycleEngine(
         const val MAX_VALID_CYCLE = 60
         const val LUTEAL_DAYS = 14
         const val RECENT_WINDOW = 6
-        const val MIN_CYCLES_FOR_SAFE_DAYS = 3
-        const val MAX_SPREAD_FOR_SAFE_DAYS = 7
-        const val LATE_GRACE_DAYS = 2
     }
 
     /** Sorted, de-duplicated by start date. */
@@ -137,7 +123,11 @@ class CycleEngine(
     fun daysUntilNextPeriod(today: LocalDate): Int? =
         nextPrediction(today)?.let { ChronoUnit.DAYS.between(today, it.start).toInt() }
 
-    /** Estimated ovulation for the cycle that begins on [cycleStart] (start of next period minus luteal phase). */
+    /**
+     * EDUCATIONAL ONLY. A rough ovulation guess (next period minus 14 days) used for the calendar tint and phase labels.
+     * Ovulation timing varies between people and between cycles, so this is never a guide to contraception: use
+     * [FertilityEstimator] (recognised calendar methods) for fertility awareness.
+     */
     fun ovulationFor(cycleStart: LocalDate): LocalDate =
         cycleStart.plusDays((stats.avgCycle - LUTEAL_DAYS).toLong())
 
@@ -162,42 +152,6 @@ class CycleEngine(
 
     fun isPredictedPeriodDay(date: LocalDate): Boolean =
         predictedPeriods(12).any { !date.isBefore(it.start) && !date.isAfter(it.end) } && periodOn(date) == null
-
-    // ---- Safe days (calendar / fertility-awareness estimate) ----
-    // Deliberately conservative: the fertile window is widened on both sides, and nothing is shown unless the history
-    // is regular enough for a calendar method to mean anything. This is NOT contraception.
-
-    private val recentLengths: List<Int> get() = stats.cycleLengths.takeLast(RECENT_WINDOW)
-    private val spread: Int get() = recentLengths.let { if (it.size >= 2) it.max() - it.min() else 0 }
-
-    /** Extra days added before and after the fertile window to allow for ovulation timing varying between cycles. */
-    val safeMarginDays: Int get() = if (spread <= 4) 2 else 3
-
-    fun safeDayStatus(today: LocalDate): SafeDayStatus {
-        val last = lastStart ?: return SafeDayStatus.NEED_MORE_CYCLES
-        return when {
-            recentLengths.size < MIN_CYCLES_FOR_SAFE_DAYS -> SafeDayStatus.NEED_MORE_CYCLES
-            spread > MAX_SPREAD_FOR_SAFE_DAYS -> SafeDayStatus.IRREGULAR
-            periodOn(today) == null && today.isAfter(last.plusDays((stats.avgCycle + LATE_GRACE_DAYS).toLong())) -> SafeDayStatus.PERIOD_LATE
-            else -> SafeDayStatus.AVAILABLE
-        }
-    }
-
-    /**
-     * Pregnancy-chance estimate for [date] (today or later in the current cycle onwards). Only meaningful when
-     * [safeDayStatus] is AVAILABLE; null before the last logged period or with no history.
-     */
-    fun chanceOn(date: LocalDate): DayChance? {
-        val last = lastStart ?: return null
-        if (date.isBefore(last)) return null
-        if (periodOn(date) != null || isPredictedPeriodDay(date)) return DayChance.PERIOD
-        val m = safeMarginDays.toLong()
-        val higher = cycleStarts().any { s ->
-            val w = fertileWindowFor(s)
-            !date.isBefore(w.start.minusDays(m)) && !date.isAfter(w.endInclusive.plusDays(m))
-        }
-        return if (higher) DayChance.HIGHER else DayChance.LOWER
-    }
 
     /** Phase for any date (past or future). Returns null when there is no history at all. */
     fun phaseOn(date: LocalDate): PhaseInfo? {

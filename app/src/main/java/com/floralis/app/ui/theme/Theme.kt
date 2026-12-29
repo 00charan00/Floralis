@@ -15,8 +15,8 @@ data class FloralisColors(
     val periodActual: Color,
     val periodPredicted: Color,
     val ovulation: Color,
-    /** Soft green for estimated lower-chance ("safer") days. */
-    val safer: Color,
+    /** Small marker for days in the estimated potentially-fertile window. */
+    val fertileMark: Color,
     val gradientTop: Color,
     val gradientBottom: Color,
     val card: Color,
@@ -40,7 +40,7 @@ private val BlushScheme = lightColorScheme(
 
 val BlushColors = FloralisColors(
     periodActual = Color(0xFFC2506E), periodPredicted = Color(0xFFF6D3DE), ovulation = Purple,
-    safer = Color(0xFFCFE8D5),
+    fertileMark = Color(0xFFE8943A),
     gradientTop = Color(0xFFFFE9EF), gradientBottom = Color(0xFFFBF7F5), card = Color.White,
 )
 

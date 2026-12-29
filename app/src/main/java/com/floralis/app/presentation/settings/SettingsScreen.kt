@@ -71,7 +71,7 @@ fun SettingsScreen(vm: MainViewModel, navigate: (String) -> Unit) {
         item {
             FloralCard {
                 Text(SafeDayText.TITLE, style = MaterialTheme.typography.titleMedium)
-                ToggleRow("Show safe days", s.showSafeDays) { on -> if (on) confirmSafeDays = true else vm.updateSettings { it.copy(showSafeDays = false) } }
+                ToggleRow("Show estimated fertile window", s.showSafeDays) { on -> if (on) confirmSafeDays = true else vm.updateSettings { it.copy(showSafeDays = false) } }
                 Text(SafeDayText.SETTINGS_INTRO, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -140,6 +140,7 @@ fun SettingsScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                 NavRow("Insights") { navigate(Routes.INSIGHTS) }
                 NavRow("Yearly reports") { navigate(Routes.REPORTS) }
                 NavRow("Weight & BMI") { navigate(Routes.WEIGHT) }
+                NavRow("Pregnancy & safer sex") { navigate(Routes.WELLNESS) }
                 NavRow("Medication reminders") { navigate(Routes.MEDS) }
                 NavRow("Share & Export Center") { navigate(Routes.SHARE) }
                 NavRow("Backup & Restore") { navigate(Routes.BACKUP) }
@@ -172,7 +173,7 @@ fun SettingsScreen(vm: MainViewModel, navigate: (String) -> Unit) {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(SafeDayText.DISCLAIMER)
-                    Text("Estimates only appear once you have at least 3 completed, fairly regular cycles logged.")
+                    Text("Estimates need a validated period history: at least 3 completed cycles from the last year for the Standard Days Method (cycles of 26 to 32 days), or 6 for the Calendar Rhythm Method. When your history is too short, irregular, has gaps, or your period is late, Floralis says it can't estimate instead of guessing. Days outside the estimated window are not safe days.")
                 }
             },
             confirmButton = { TextButton({ vm.updateSettings { it.copy(showSafeDays = true) }; confirmSafeDays = false }) { Text("I understand, turn on") } },

@@ -127,13 +127,11 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                         engine.lastStart?.let { last ->
                             val cycleStartForOv = if (!next.start.isBefore(today)) last else next.start
                             val ov = engine.ovulationFor(cycleStartForOv)
-                            val fw = engine.fertileWindowFor(cycleStartForOv)
                             Spacer(Modifier.height(8.dp))
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .3f))
                             Spacer(Modifier.height(8.dp))
-                            Text("Estimated ovulation: ${ov.format(Dates.dayMonth)}${relative(ov, today)}", style = MaterialTheme.typography.bodyMedium)
-                            Text("Estimated fertile window: ${fw.start.format(Dates.dayMonth)} – ${fw.endInclusive.format(Dates.dayMonth)}", style = MaterialTheme.typography.bodyMedium)
-                            Text("Estimates only. Not contraception or medical advice.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Ovulation, roughly: around ${ov.format(Dates.dayMonth)}${relative(ov, today)}", style = MaterialTheme.typography.bodyMedium)
+                            Text("A rough guide only. Ovulation varies from cycle to cycle and this can't tell you when pregnancy is or isn't possible. It is not contraception or medical advice.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text(
                             st.confidence.label + if (st.usingDefaults) " · based on your starting estimate, not logged history" else " · based on ${st.cycleLengths.size} logged cycle(s)",
@@ -142,7 +140,10 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                     }
                 }
             }
-            if (data.settings.showSafeDays) item { SafeDaysCard(engine, today) }
+            if (data.settings.showSafeDays) item {
+                val fertility = remember(data.periods, today) { com.floralis.app.domain.cycle.FertilityEstimator.assess(data.periods, today) }
+                SafeDaysCard(fertility, today) { navigate(Routes.WELLNESS) }
+            }
             if (engine.periods.isNotEmpty()) item {
                 FloralCard(onClick = { navigate(Routes.PERIOD) }) {
                     Text("Cycle at a glance", style = MaterialTheme.typography.titleMedium)

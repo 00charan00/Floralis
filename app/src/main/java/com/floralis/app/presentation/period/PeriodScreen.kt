@@ -69,6 +69,7 @@ fun PeriodScreen(vm: MainViewModel, onBack: () -> Unit) {
                         Column(Modifier.weight(1f)) {
                             Text("${s.format(Dates.medium)} → ${p.end?.let { LocalDate.parse(it).format(Dates.medium) } ?: "ongoing"}", style = MaterialTheme.typography.titleMedium)
                             Text(listOfNotNull(days?.let { "$it day${if (it == 1) "" else "s"}" }, Flow.valueOf(p.flow).label + " flow", if (p.spotting) "spotting" else null).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                            if (p.dailyFlow.isNotEmpty()) Text("Daily flow recorded for ${p.dailyFlow.size} day${if (p.dailyFlow.size == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (p.notes.isNotBlank()) Text(p.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         IconButton({ deleting = p }) { Icon(Icons.Default.Delete, "Delete period") }

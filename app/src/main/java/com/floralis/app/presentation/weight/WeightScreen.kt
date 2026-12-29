@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.floralis.app.domain.Dates
 import com.floralis.app.domain.health.Bmi
+import com.floralis.app.domain.health.BmiAgeNote
 import com.floralis.app.domain.insights.SeriesPoint
 import com.floralis.app.presentation.MainViewModel
 import com.floralis.app.ui.components.*
@@ -60,16 +61,28 @@ fun WeightScreen(vm: MainViewModel, onBack: () -> Unit) {
                             val b = summary.bmi
                             if (b != null) {
                                 Text("%.1f".format(b.value), style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.primary)
-                                Text(b.category?.label ?: "BMI categories apply to adults (18+)", style = MaterialTheme.typography.titleMedium)
+                                Text(b.category?.label ?: "No category shown", style = MaterialTheme.typography.titleMedium)
+                                Text("International (WHO) adult classification", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Spacer(Modifier.height(10.dp))
-                                BmiBar(b.value)
+                                BmiBar(b.value.toFloat())
+                                b.asian?.let {
+                                    Spacer(Modifier.height(10.dp))
+                                    Text(it.label, style = MaterialTheme.typography.titleSmall)
+                                    Text("Asian-population thresholds (WHO 2004: 18.5, 23 and 27.5). A separate screening guide, shown in addition to the international one. Floralis doesn't assume your background; use whichever your clinician recommends.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                when (b.ageNote) {
+                                    BmiAgeNote.AGE_UNKNOWN_ASSUMED_ADULT -> Text("These categories assume you are 20 or over, because no date of birth is saved.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+                                    BmiAgeNote.UNDER_20_NOT_CLASSIFIED -> Text("Adult BMI categories don't apply under 20. For children and teenagers BMI has to be read against age- and sex-specific growth charts, which Floralis doesn't include. A doctor or nurse can do this for you.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+                                    BmiAgeNote.ADULT -> {}
+                                }
+                            } else if (age != null && age < Bmi.MIN_BMI_AGE) {
+                                Text("BMI isn't shown for children under 2.", style = MaterialTheme.typography.bodyMedium)
                             }
                             Text("${"%.1f".format(summary.latest.kg)} kg · ${summary.heightCm!!.let { "%.0f".format(it) }} cm", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
                             TextButton({ editHeight = true }, contentPadding = PaddingValues(0.dp)) { Text("Change height") }
                         }
                     }
                     Text("BMI is a general screening number, not a diagnosis. It doesn't reflect muscle, bone, age or body type. For health advice, please talk to a healthcare professional.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (age != null && age < 18) Text("Floralis doesn't show BMI categories under 18, because they use different growth charts.", style = MaterialTheme.typography.bodySmall)
                 }
             }
             item {
@@ -104,7 +117,8 @@ fun WeightScreen(vm: MainViewModel, onBack: () -> Unit) {
             item { SectionTitle("History") }
             if (sorted.isEmpty()) item { EmptyState("⚖️", "No weights yet", "Log your weight once a month and Floralis will track your BMI over time.") }
             items(sorted, key = { it.id }) { w ->
-                val bmi = summary.heightCm?.let { h -> Bmi.value(w.kg, h) }
+                // The height in effect on this weight's own date, never a later one.
+                val bmi = Bmi.heightOn(data.profile, LocalDate.parse(w.date))?.let { h -> Bmi.value(w.kg, h) }
                 FloralCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -122,16 +136,26 @@ fun WeightScreen(vm: MainViewModel, onBack: () -> Unit) {
         var h by remember { mutableStateOf(data.profile.heightCm?.let { "%.0f".format(it) } ?: "") }
         val v = h.toFloatOrNull()
         val valid = v != null && v in Bmi.MIN_HEIGHT_CM..Bmi.MAX_HEIGHT_CM
+        var correction by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { editHeight = false }, title = { Text("Your height") },
             text = {
-                OutlinedTextField(
-                    h, { h = it.filter { c -> c.isDigit() || c == '.' }.take(5) }, label = { Text("Height (cm)") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), isError = h.isNotEmpty() && !valid,
-                    supportingText = { if (h.isNotEmpty() && !valid) Text("Between ${Bmi.MIN_HEIGHT_CM.toInt()} and ${Bmi.MAX_HEIGHT_CM.toInt()} cm") },
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        h, { h = it.filter { c -> c.isDigit() || c == '.' }.take(5) }, label = { Text("Height (cm)") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), isError = h.isNotEmpty() && !valid,
+                        supportingText = { if (h.isNotEmpty() && !valid) Text("Between ${Bmi.MIN_HEIGHT_CM.toInt()} and ${Bmi.MAX_HEIGHT_CM.toInt()} cm") },
+                    )
+                    if (data.profile.heightCm != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(correction, { correction = it })
+                            Text("This fixes a mistake: apply it to all earlier entries too", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text("Otherwise it applies from today, and earlier weights keep the height they were measured with.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             },
-            confirmButton = { TextButton(enabled = valid, onClick = { vm.updateProfile { it.copy(heightCm = v) }; editHeight = false }) { Text("Save") } },
+            confirmButton = { TextButton(enabled = valid, onClick = { vm.setHeight(v!!, correction); editHeight = false }) { Text("Save") } },
             dismissButton = { TextButton({ editHeight = false }) { Text("Cancel") } },
         )
     }

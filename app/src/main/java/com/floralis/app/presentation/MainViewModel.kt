@@ -82,6 +82,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         savePeriod(open.copy(end = date.toString()), onResult)
     }
 
+    /** Records or clears (null) the flow for one day of a logged period. */
+    fun saveDailyFlow(periodId: String, date: LocalDate, flow: DailyFlow?, onResult: (String?) -> Unit = {}) =
+        viewModelScope.launch { onResult(repo.saveDailyFlow(periodId, date, flow)) }
+
+    /** New height from today onwards, or (with [correction]) a fix applied to the whole history. */
+    fun setHeight(cm: Float, correction: Boolean = false) =
+        updateProfile { com.floralis.app.domain.health.Bmi.withHeight(it, cm, LocalDate.now(), correction) }
+
     fun saveMood(e: MoodEntry) = viewModelScope.launch { repo.saveMood(e) }
     fun deleteMood(id: String) = viewModelScope.launch { repo.deleteMood(id) }
     fun addCustomMood(emoji: String, name: String) = viewModelScope.launch { repo.addCustomMood(emoji, name) }

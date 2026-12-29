@@ -51,11 +51,11 @@ fun OnboardingScreen(vm: MainViewModel) {
 
     fun finish() {
         vm.updateProfile {
-            it.copy(
+            val p = it.copy(
                 name = name.trim(), dateOfBirth = dob?.toString(), lastPeriodStart = lastPeriod?.toString(),
-                avgCycleLength = cycleLen.toInt(), avgPeriodLength = periodLen.toInt(),
-                heightCm = height?.takeIf { h -> h in Bmi.MIN_HEIGHT_CM..Bmi.MAX_HEIGHT_CM }, onboarded = true,
+                avgCycleLength = cycleLen.toInt(), avgPeriodLength = periodLen.toInt(), onboarded = true,
             )
+            height?.takeIf { h -> h in Bmi.MIN_HEIGHT_CM..Bmi.MAX_HEIGHT_CM }?.let { h -> Bmi.withHeight(p, h, LocalDate.now()) } ?: p
         }
         vm.updateSettings { it.copy(periodReminder = periodReminder, moodReminder = dailyReminder, weightReminder = weightReminder) }
         weight?.let { vm.logWeight(it) }
