@@ -58,7 +58,6 @@ fun CalendarScreen(vm: MainViewModel) {
     // Pre-index by date so each cell is O(1).
     val moodsByDate = remember(data.moods) { data.moods.groupBy { it.date } }
     val weightDates = remember(data.weights) { data.weights.map { it.date }.toSet() }
-    val eventsByDate = remember(data.events) { data.events.groupBy { it.date } }
     val symptomDates = remember(data.symptoms) { data.symptoms.map { it.date }.toSet() }
 
     // Scrollable, with fixed-height day cells: a width-based aspect ratio produced overlapping, clipped rows whenever the
@@ -95,7 +94,6 @@ fun CalendarScreen(vm: MainViewModel) {
                                 val isOv = engine.isEstimatedOvulation(date)
                                 val dateStr = date.toString()
                                 val moods = moodsByDate[dateStr].orEmpty()
-                                val hasStar = eventsByDate[dateStr].orEmpty().any { it.important }
                                 // Flow intensity: a deeper pink for heavier flow. No fill + outline = flow recorded as none;
                                 // full pink with an open ring below = nothing recorded yet for that day.
                                 val dayFlow = if (isPeriod) data.periods.firstOrNull { PeriodDays.bounds(it)?.contains(date) == true }?.let { PeriodDays.flowOn(it, date) } else null
@@ -117,7 +115,6 @@ fun CalendarScreen(vm: MainViewModel) {
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("${date.dayOfMonth}", color = fg, fontWeight = if (date == today) FontWeight.Bold else FontWeight.Normal, fontSize = 14.sp)
-                                        if (hasStar) Icon(Icons.Default.Star, "Important event", Modifier.size(10.dp), tint = if (onDark) Color.White else Color(0xFFE0A100))
                                     }
                                     Text(moods.firstOrNull()?.emoji ?: "", fontSize = 13.sp)
                                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.height(6.dp)) {
@@ -170,7 +167,7 @@ private fun Legend(showFertile: Boolean) {
     FlowRowCompat {
         item(c.periodActual, "Period"); item(c.periodPredicted, "Predicted"); item(c.ovulation, "Rough ovulation guess")
         if (showFertile) item(c.fertileMark, "Potentially fertile (est.)")
-        item(WeighInColor, "Weigh-in"); item(Color(0xFFE0A100), "★ Event")
+        item(WeighInColor, "Weigh-in")
     }
 }
 
@@ -190,14 +187,12 @@ private fun DayDetail(vm: MainViewModel, date: LocalDate) {
     val moods = data.moods.filter { it.date == ds }
     val symptoms = data.symptoms.filter { it.date == ds }
     val weight = data.weights.firstOrNull { it.date == ds }
-    val events = data.events.filter { it.date == ds }
     val info = engine.phaseOn(date)
     val today = LocalDate.now()
     val fertility = remember(data.periods, today) { FertilityEstimator.assess(data.periods, today) }
     // The logged period this day belongs to (if any), for per-day flow.
     val flowPeriod = period?.let { p -> data.periods.firstOrNull { it.id == p.id } }?.takeIf { PeriodDays.bounds(it)?.contains(date) == true }
     var message by remember { mutableStateOf<String?>(null) }
-    var showEvent by remember { mutableStateOf<CalendarEvent?>(null) }
     var showMood by remember { mutableStateOf(false) }
 
     LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 32.dp)) {
@@ -268,47 +263,9 @@ private fun DayDetail(vm: MainViewModel, date: LocalDate) {
             // The value lives in Weight & BMI; the cycle calendar only notes that a weigh-in happened.
             Text("⚖️ Weigh-in logged (see Weight & BMI)", style = MaterialTheme.typography.bodyMedium)
         }
-        item {
-            Text("Events & notes", style = MaterialTheme.typography.titleMedium)
-            events.forEach { e ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).clickable { showEvent = e }) {
-                        Text("${if (e.important) "★ " else ""}${e.title}", fontWeight = FontWeight.Medium)
-                        if (e.notes.isNotBlank()) Text(e.notes, style = MaterialTheme.typography.bodySmall)
-                    }
-                    IconButton({ vm.deleteEvent(e.id) }) { Icon(Icons.Default.Delete, "Delete event") }
-                }
-            }
-            SoftButton("Add event or note", { showEvent = CalendarEvent("", ds, "") })
-        }
     }
 
-    showEvent?.let { e -> EventDialog(e, onDismiss = { showEvent = null }) { vm.saveEvent(it); showEvent = null } }
     if (showMood) MoodPickDialog(vm, date) { showMood = false }
-}
-
-@Composable
-private fun EventDialog(initial: CalendarEvent, onDismiss: () -> Unit, onSave: (CalendarEvent) -> Unit) {
-    var title by remember { mutableStateOf(initial.title) }
-    var notes by remember { mutableStateOf(initial.notes) }
-    var important by remember { mutableStateOf(initial.important) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (initial.id.isEmpty()) "New event" else "Edit event") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(title, { title = it.take(80) }, label = { Text("Title") }, singleLine = true)
-                OutlinedTextField(notes, { notes = it }, label = { Text("Notes (optional)") }, minLines = 2)
-                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(important, { important = it }); Text("Mark as important ★") }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = title.isNotBlank(), onClick = {
-                onSave(initial.copy(id = initial.id.ifEmpty { FloralisRepository.newId() }, title = title.trim(), notes = notes.trim(), important = important))
-            }) { Text("Save") }
-        },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
-    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

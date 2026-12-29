@@ -22,7 +22,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.floralis.app.R
+import com.floralis.app.data.models.DailyFlow
 import com.floralis.app.data.models.Phase
+import com.floralis.app.domain.cycle.PeriodDays
 import com.floralis.app.domain.Dates
 import com.floralis.app.domain.cycle.PhaseInfo
 import com.floralis.app.domain.health.Bmi
@@ -101,6 +103,22 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                                 Text("Cycle day ${info.cycleDay} of ~${info.cycleLength}", style = MaterialTheme.typography.bodySmall)
                                 Text("Next: ${info.nextPhase.label} in ${info.daysUntilNextPhase} day${if (info.daysUntilNextPhase == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall)
                             }
+                        }
+                    }
+                }
+            }
+            val flowPeriod = if (onPeriod) data.periods.firstOrNull { PeriodDays.bounds(it)?.contains(today) == true } else null
+            if (flowPeriod != null) item {
+                FloralCard {
+                    val current = PeriodDays.flowOn(flowPeriod, today)
+                    Text("Today's flow", style = MaterialTheme.typography.titleMedium)
+                    Text(current?.label ?: "Not recorded yet", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(6.dp))
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Tapping the selected option again clears it back to "not recorded".
+                        DailyFlow.entries.forEach { f ->
+                            SoftChip(f.label, current == f, { vm.saveDailyFlow(flowPeriod.id, today, if (current == f) null else f) { message = it } })
                         }
                     }
                 }
@@ -236,31 +254,50 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
 
             item {
                 SectionTitle("Quick actions")
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
+                // Two even rows of three, so every action gets the same width.
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth()) {
                         IconBadge(Icons.Default.WaterDrop, if (engine.isOngoing(today)) "End period" else "Log period", {
                             if (engine.isOngoing(today)) vm.endPeriod(today) { message = it ?: "Period ended 🌸" }
                             else vm.startPeriod(today) { message = it ?: "Period started. Take care 💗" }
-                        })
+                        }, Modifier.weight(1f))
+                        IconBadge(Icons.Default.EmojiEmotions, "Log mood", { navigate(Routes.CHECKIN) }, Modifier.weight(1f))
+                        IconBadge(Icons.Default.Healing, "Log symptoms", { navigate(Routes.CHECKIN) }, Modifier.weight(1f))
                     }
-                    item { IconBadge(Icons.Default.EmojiEmotions, "Log mood", { navigate(Routes.CHECKIN) }) }
-                    item { IconBadge(Icons.Default.Healing, "Log symptoms", { navigate(Routes.CHECKIN) }) }
-                    item { IconBadge(Icons.Default.MonitorWeight, "Log weight", { navigate(Routes.WEIGHT) }) }
-                    item { IconBadge(Icons.Default.CalendarMonth, "Calendar", { navigate(Routes.CALENDAR) }) }
-                    item { IconBadge(Icons.Default.Medication, "Medication", { navigate(Routes.MEDS) }) }
+                    Row(Modifier.fillMaxWidth()) {
+                        IconBadge(Icons.Default.MonitorWeight, "Log weight", { navigate(Routes.WEIGHT) }, Modifier.weight(1f))
+                        IconBadge(Icons.Default.CalendarMonth, "Calendar", { navigate(Routes.CALENDAR) }, Modifier.weight(1f))
+                        IconBadge(Icons.Default.Medication, "Medication", { navigate(Routes.MEDS) }, Modifier.weight(1f))
+                    }
                 }
             }
             item {
                 SectionTitle("Explore")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SoftButton("Insights", { navigate(Routes.INSIGHTS) }, Modifier.weight(1f))
-                    SoftButton("Periods", { navigate(Routes.PERIOD) }, Modifier.weight(1f))
-                    SoftButton("Reports", { navigate(Routes.REPORTS) }, Modifier.weight(1f))
+                    ExploreButton(Icons.Default.Insights, "Insights", { navigate(Routes.INSIGHTS) }, Modifier.weight(1f))
+                    ExploreButton(Icons.Default.WaterDrop, "Periods", { navigate(Routes.PERIOD) }, Modifier.weight(1f))
+                    ExploreButton(Icons.Default.Assessment, "Reports", { navigate(Routes.REPORTS) }, Modifier.weight(1f))
                 }
             }
             item { Text("Estimates are not medical advice. Everything stays on this device.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+    }
+}
+
+/** Equal-width card with the icon above a single-line label, so long words never wrap mid-word. */
+@Composable
+private fun ExploreButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    OutlinedButton(
+        onClick, modifier.heightIn(min = 72.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null, Modifier.size(22.dp))
+            Spacer(Modifier.height(4.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+        }
     }
 }
 
@@ -277,12 +314,10 @@ private fun ComingUp(vm: MainViewModel) {
     val data by vm.data.collectAsStateWithLifecycle()
     val today = LocalDate.now()
     val reminders = remember(data) { Notifier.computeReminders(data).sortedBy { it.at }.take(3) }
-    val events = remember(data.events) { data.events.filter { it.date >= today.toString() && it.date <= today.plusDays(14).toString() }.sortedBy { it.date }.take(3) }
     FloralCard {
         Text("Coming up", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(6.dp))
-        if (reminders.isEmpty() && events.isEmpty()) Text("Nothing scheduled. Add reminders in Settings or events in the calendar.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        events.forEach { Text("${if (it.important) "★" else "📌"} ${LocalDate.parse(it.date).format(Dates.dayMonth)} · ${it.title}", style = MaterialTheme.typography.bodyMedium) }
+        if (reminders.isEmpty()) Text("Nothing scheduled. Add reminders in Settings.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         reminders.forEach {
             val whenText = if (it.at.toLocalDate() == today) "Today" else if (it.at.toLocalDate() == today.plusDays(1)) "Tomorrow" else it.at.toLocalDate().format(Dates.dayMonth)
             Text("🔔 $whenText ${"%02d:%02d".format(it.at.hour, it.at.minute)} · ${if (data.settings.discreetNotifications) "Reminder" else it.title}", style = MaterialTheme.typography.bodyMedium)
