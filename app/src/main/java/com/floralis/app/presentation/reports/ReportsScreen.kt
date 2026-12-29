@@ -9,7 +9,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.floralis.app.data.export.ExportFormat
 import com.floralis.app.data.export.ExportOptions
 import com.floralis.app.data.export.ReportType
 import com.floralis.app.domain.insights.YearlyReport
@@ -26,10 +25,10 @@ fun ReportsScreen(vm: MainViewModel, onBack: () -> Unit, navigate: (String) -> U
     val r = remember(data, year) { YearlyReport.compute(data, year) }
     val prev = remember(data, year) { YearlyReport.compute(data, year - 1) }
 
-    fun share(formats: Set<ExportFormat>) {
+    fun share() {
         vm.exportPreset = ExportOptions(
             type = ReportType.YEARLY, from = LocalDate.of(year, 1, 1), to = minOf(LocalDate.of(year, 12, 31), LocalDate.now()),
-            periodDates = true, cycleLength = true, moods = true, symptoms = true, flow = true, statistics = true, formats = formats,
+            periodDates = true, cycleLength = true, moods = true, symptoms = true, flow = true, statistics = true,
         )
         navigate(Routes.SHARE)
     }
@@ -67,19 +66,15 @@ fun ReportsScreen(vm: MainViewModel, onBack: () -> Unit, navigate: (String) -> U
                             Stat("${r.avgCycle ?: "—"} vs ${prev.avgCycle ?: "—"}", "avg cycle", Modifier.weight(1f))
                             Stat("${r.avgPeriod ?: "—"} vs ${prev.avgPeriod ?: "—"}", "avg period", Modifier.weight(1f))
                         }
-                        Text("Averages are only shown when a year has enough completed cycles or periods with an end date.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Averages need enough completed cycles.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 item {
                     FloralCard {
                         Text("Share or export", style = MaterialTheme.typography.titleMedium)
-                        Text("You'll preview exactly what's included before anything is shared. Your name, date of birth and personal notes are off by default.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Preview before sharing. Name and notes are off by default.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SoftButton("PDF", { share(setOf(ExportFormat.PDF)) }, Modifier.weight(1f))
-                            SoftButton("Image", { share(setOf(ExportFormat.PNG)) }, Modifier.weight(1f))
-                            SoftButton("JSON", { share(setOf(ExportFormat.JSON)) }, Modifier.weight(1f))
-                        }
+                        SoftButton("Share as image", { share() }, Modifier.fillMaxWidth())
                     }
                 }
             }

@@ -27,6 +27,9 @@ class ExportAndInsightsTest {
         weights = listOf(WeightEntry("w1", "2026-05-02", 61.25f)),
     )
 
+    /** The filtered content as text, to check that nothing private is in it. */
+    private fun text(e: ExportData) = kotlinx.serialization.json.Json.encodeToString(ExportData.serializer(), e)
+
     private fun opts(block: (ExportOptions) -> ExportOptions = { it }) =
         block(ExportOptions(from = LocalDate.of(2026, 1, 1), to = today))
 
@@ -35,13 +38,13 @@ class ExportAndInsightsTest {
         assertNull(e.name); assertNull(e.dateOfBirth)
         assertNull(e.moods); assertNull(e.symptoms)
         assertTrue(e.periods!!.all { it.notes == null })
-        val json = ExportEngine.jsonString(e)
+        val json = text(e)
         assertFalse(json.contains("Sam")); assertFalse(json.contains("1995")); assertFalse(json.contains("private"))
     }
 
     @Test fun weightAndBmiNeverLeakIntoExports() {
         val all = opts { it.copy(includeName = true, includeDob = true, notes = true, moods = true, symptoms = true, predictedDates = true, cyclePhase = true) }
-        val json = ExportEngine.jsonString(ExportFilter.build(data(), all, today))
+        val json = text(ExportFilter.build(data(), all, today))
         assertFalse(json.contains("61.25")); assertFalse(json.contains("163.5")); assertFalse(json.lowercase().contains("bmi"))
     }
 
@@ -69,32 +72,44 @@ class ExportAndInsightsTest {
         assertNull(ExportFilter.build(data(), opts(), today).predictions)
         val e = ExportFilter.build(data(), opts { it.copy(predictedDates = true, to = today.plusMonths(2)) }, today)
         assertTrue(e.predictions!!.isNotEmpty()); assertTrue(e.predictions!!.all { it.estimated })
-        assertTrue(ExportEngine.csvFiles(e).keys.contains("predicted_periods"))
-    }
-
-    @Test fun jsonExportIsVersioned() {
-        val json = ExportEngine.jsonString(ExportFilter.build(data(), opts(), today))
-        assertTrue(json.contains("\"formatVersion\": 1")); assertTrue(json.contains("floralis-export"))
-    }
-
-    @Test fun csvEscapingAndFormulaInjection() {
-        assertEquals("plain", ExportEngine.csvCell("plain"))
-        assertEquals("\"a,b\"", ExportEngine.csvCell("a,b"))
-        assertEquals("\"say \"\"hi\"\"\"", ExportEngine.csvCell("say \"hi\""))
-        assertEquals("'=SUM(A1)", ExportEngine.csvCell("=SUM(A1)"))
-        assertEquals("\"line1\nline2\"", ExportEngine.csvCell("line1\nline2"))
-        assertEquals("", ExportEngine.csvCell(null))
-    }
-
-    @Test fun csvContainsOnlyIncludedCategories() {
-        val files = ExportEngine.csvFiles(ExportFilter.build(data(), opts { it.copy(moods = true) }, today))
-        assertEquals(setOf("periods", "moods"), files.keys)
-        assertTrue(files.getValue("periods").lines().first().startsWith("start,end"))
     }
 
     @Test fun emptyReportIsDetected() {
         val e = ExportFilter.build(AppData(), opts { it.copy(statistics = false) }, today)
-        assertTrue(e.isEmpty()); assertTrue(ExportEngine.csvFiles(e).isEmpty())
+        assertTrue(e.isEmpty())
+    }
+
+    // ---- Calendar image ----
+    private fun calendar(safe: Boolean, name: Boolean = false) = ExportFilter.build(
+        data().copy(periods = (0..5).map { i -> LocalDate.of(2026, 1, 1).plusDays(28L * i).let { PeriodRecord("c$it", it.toString(), it.plusDays(4).toString()) } }),
+        ExportOptions(type = ReportType.CALENDAR, month = java.time.YearMonth.of(2026, 6), safeDays = safe, includeName = name), today,
+    )
+
+    @Test fun calendarCoversTheMonthWithPhasesAndNothingPrivate() {
+        val e = calendar(safe = false)
+        val cal = e.calendar!!
+        assertEquals(30, cal.days.size)
+        assertTrue(cal.days.any { it.phase == "FOLLICULAR" }); assertTrue(cal.days.any { it.phase == "LUTEAL" })
+        assertNull(e.periods); assertNull(e.moods); assertNull(e.stats); assertNull(e.name)
+        assertTrue(cal.days.none { it.safe || it.fertile })
+        val t = text(e)
+        assertFalse(t.contains("61.25")); assertFalse(t.contains("Sam")); assertFalse(t.contains("secret")); assertFalse(t.contains("private"))
+    }
+
+    @Test fun calendarSafeDaysOnlyWhenRequestedAndNeverOnFertileDays() {
+        val cal = calendar(safe = true).calendar!!
+        assertTrue(cal.safeShown)
+        assertTrue(cal.days.any { it.safe }); assertTrue(cal.days.any { it.fertile })
+        assertTrue(cal.days.none { it.safe && (it.fertile || it.period || it.predicted) })
+    }
+
+    @Test fun calendarSafeDaysHiddenWithoutEnoughHistory() {
+        val e = ExportFilter.build(AppData(), ExportOptions(type = ReportType.CALENDAR, month = java.time.YearMonth.of(2026, 6), safeDays = true), today)
+        assertTrue(e.calendar!!.safeRequested); assertFalse(e.calendar!!.safeShown); assertTrue(e.calendar!!.days.none { it.safe })
+    }
+
+    @Test fun calendarNameIsOptIn() {
+        assertEquals("Sam", calendar(safe = false, name = true).name)
     }
 
     // ---- Insights ----

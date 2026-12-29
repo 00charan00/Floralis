@@ -107,7 +107,7 @@ fun FloralisNav(vm: MainViewModel, nav: NavHostController, pendingRoute: String?
             popExitTransition = { fadeOut() + slideOutHorizontally { it / 12 } },
         ) {
             composable(Routes.HOME) { HomeScreen(vm, ::go) }
-            composable(Routes.CALENDAR) { CalendarScreen(vm) }
+            composable(Routes.CALENDAR) { CalendarScreen(vm, ::go) }
             composable(Routes.CHECKIN) { CheckInScreen(vm) }
             composable(Routes.SETTINGS) { SettingsScreen(vm, ::go) }
             composable(Routes.PERIOD) { PeriodScreen(vm, back) }

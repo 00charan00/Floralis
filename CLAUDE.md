@@ -37,7 +37,7 @@ Don't pass `--offline`: Kotlin 2.5.0 build-tools aren't cached, so it fails. Lon
 
 **Backup / export** (two separate paths with different privacy rules):
 - `data/backup/BackupManager`: JSON envelope with a SHA-256 checksum over the encoded `AppData`; optional AES-256-GCM (PBKDF2) wrapper. PIN hash/salt and the backup folder URI are stripped from backups and preserved from the device on restore. `validate()` fully checks before `restore()` replaces anything. `BackupWriter`/`BackupScheduler` write to a SAF folder and run via WorkManager (daily check, backs up when due, which doubles as missed-backup catch-up). Automatic backups are unencrypted by design (no stored password).
-- `data/export`: `ExportFilter` builds a privacy-filtered `ExportData` (everything sensitive is opt-in) and `ExportEngine` renders PDF/PNG/JSON/CSV into `cacheDir/exports`, shared via FileProvider (`res/xml/file_paths.xml` exposes only that folder). **Weight, height and BMI must never appear in shared exports**, only in full backups; `ExportAndInsightsTest` enforces this.
+- `data/export`: `ExportFilter` builds a privacy-filtered `ExportData` (everything sensitive is opt-in) and `ExportEngine` renders **PNG only** (PDF/JSON/CSV were removed on purpose; don't re-add them) into `cacheDir/exports`: a month calendar image (`ReportType.CALENDAR`: period, predicted, all phases, optional fertile/safe dots, no records or notes) or a summary card, shared via FileProvider (`res/xml/file_paths.xml` exposes only that folder). **Weight, height and BMI must never appear in shared exports**, only in full backups; `ExportAndInsightsTest` enforces this.
 
 ## Invariants found by device testing
 

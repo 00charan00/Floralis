@@ -13,6 +13,7 @@ import com.floralis.app.domain.cycle.CycleEngine
 import com.floralis.app.domain.cycle.FertilityAssessment
 import com.floralis.app.domain.cycle.FertilityAvailability
 import com.floralis.app.domain.cycle.FertilityEstimate
+import com.floralis.app.domain.cycle.isSafeDay
 import java.time.LocalDate
 
 /** Short wording for the optional safe-days feature, kept in one place. It is always an estimate. */
@@ -21,10 +22,6 @@ object SafeDayText {
     const val DISCLAIMER = "Estimate only. Not contraception. No protection from STIs."
     const val SETTINGS_INTRO = "Show estimated safe days and cycle phases. Not contraception."
 }
-
-/** A safe day is outside the estimated fertile window and not a logged or predicted period day. */
-fun isSafeDay(assessment: FertilityAssessment, engine: CycleEngine, date: LocalDate): Boolean =
-    assessment.isSafeDay(date) && engine.periodOn(date) == null && !engine.isPredictedPeriodDay(date)
 
 /** Why [date] is not safe, in two or three words. */
 fun notSafeReason(assessment: FertilityAssessment, engine: CycleEngine, date: LocalDate): String = when {

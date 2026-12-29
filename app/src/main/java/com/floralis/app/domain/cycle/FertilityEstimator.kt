@@ -98,6 +98,10 @@ class FertilityAssessment internal constructor(
         }
 }
 
+/** A safe day is outside the estimated fertile window and not a logged or predicted period day. */
+fun isSafeDay(assessment: FertilityAssessment, engine: CycleEngine, date: LocalDate): Boolean =
+    assessment.isSafeDay(date) && engine.periodOn(date) == null && !engine.isPredictedPeriodDay(date)
+
 object FertilityEstimator {
     const val MIN_CYCLES_STANDARD_DAYS = 3   // app minimum so eligibility is evidenced, not assumed
     const val MIN_CYCLES_CALENDAR_RHYTHM = 6 // WHO: the six most recent cycles

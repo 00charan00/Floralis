@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -32,6 +33,7 @@ import com.floralis.app.domain.Dates
 import com.floralis.app.domain.cycle.FertilityAvailability
 import com.floralis.app.domain.cycle.FertilityEstimate
 import com.floralis.app.domain.cycle.FertilityEstimator
+import com.floralis.app.domain.cycle.isSafeDay
 import com.floralis.app.domain.cycle.MenstrualStatus
 import com.floralis.app.domain.cycle.PeriodDays
 import com.floralis.app.presentation.MainViewModel
@@ -44,7 +46,7 @@ import java.time.format.TextStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CalendarScreen(vm: MainViewModel) {
+fun CalendarScreen(vm: MainViewModel, navigate: (String) -> Unit) {
     val data by vm.data.collectAsStateWithLifecycle()
     val engine by vm.engine.collectAsStateWithLifecycle()
     val today = rememberToday()
@@ -69,6 +71,10 @@ fun CalendarScreen(vm: MainViewModel) {
             Text(month.format(Dates.monthYear), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
             IconButton({ month = month.plusMonths(1) }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next month") }
             TextButton({ month = YearMonth.from(today) }) { Text("Today") }
+            IconButton({
+                vm.exportPreset = com.floralis.app.data.export.ExportOptions(type = com.floralis.app.data.export.ReportType.CALENDAR, month = month, safeDays = data.settings.showSafeDays)
+                navigate(com.floralis.app.navigation.Routes.SHARE)
+            }) { Icon(Icons.Default.Share, "Share this month as an image") }
         }
         val lead = month.atDay(1).dayOfWeek.value - 1
         val cells: List<LocalDate?> = List(lead) { null } + (1..month.lengthOfMonth()).map { month.atDay(it) }

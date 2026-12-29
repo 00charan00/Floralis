@@ -2,17 +2,18 @@ package com.floralis.app.data.export
 
 import com.floralis.app.data.models.*
 import com.floralis.app.domain.cycle.CycleEngine
+import com.floralis.app.domain.cycle.FertilityAvailability
+import com.floralis.app.domain.cycle.FertilityEstimate
+import com.floralis.app.domain.cycle.FertilityEstimator
+import com.floralis.app.domain.cycle.isSafeDay
 import kotlinx.serialization.Serializable
 import java.time.LocalDate
+import java.time.YearMonth
 
+/** Everything is shared as a PNG image. */
 enum class ReportType(val label: String) {
-    MONTHLY("Monthly cycle summary"), MOOD("Mood statistics"), HISTORY("Cycle history"),
+    CALENDAR("Calendar with phases"), MONTHLY("Monthly cycle summary"), MOOD("Mood statistics"), HISTORY("Cycle history"),
     YEARLY("Yearly overview"), CUSTOM("Custom report"),
-}
-
-enum class ExportFormat(val label: String, val ext: String, val mime: String) {
-    PDF("PDF", "pdf", "application/pdf"), PNG("PNG image", "png", "image/png"),
-    JSON("JSON", "json", "application/json"), CSV("CSV", "csv", "text/csv"),
 }
 
 /** What the user chose to include. Defaults are privacy-preserving: nothing sensitive is on. */
@@ -31,8 +32,21 @@ data class ExportOptions(
     val statistics: Boolean = true,
     val includeName: Boolean = false,
     val includeDob: Boolean = false,
-    val formats: Set<ExportFormat> = setOf(ExportFormat.PDF),
+    /** Calendar report only: the month to draw, and whether to mark safe and fertile days. */
+    val month: YearMonth = YearMonth.now(),
+    val safeDays: Boolean = false,
 )
+
+/** One day of the shared calendar image. [phase] is a [Phase] name, null before the first logged period. */
+@Serializable
+data class ExportCalendarDay(
+    val date: String, val period: Boolean = false, val predicted: Boolean = false, val phase: String? = null,
+    val ovulation: Boolean = false, val fertile: Boolean = false, val safe: Boolean = false,
+)
+
+/** [safeShown] is false when safe days were not requested or there isn't enough history to estimate them. */
+@Serializable
+data class ExportCalendar(val month: String, val safeRequested: Boolean, val safeShown: Boolean, val days: List<ExportCalendarDay>)
 
 @Serializable
 data class ExportPeriod(
@@ -64,16 +78,45 @@ data class ExportData(
     val moods: List<ExportMood>? = null,
     val symptoms: List<ExportSymptom>? = null,
     val stats: ExportStats? = null,
+    val calendar: ExportCalendar? = null,
     val note: String = "Dates marked as predictions are estimates, not medical advice or contraception guidance.",
 ) {
     fun recordCount() = (periods?.size ?: 0) + (predictions?.size ?: 0) + (moods?.size ?: 0) + (symptoms?.size ?: 0)
-    fun isEmpty() = recordCount() == 0 && stats == null
+    fun isEmpty() = recordCount() == 0 && stats == null && calendar == null
 }
 
 object ExportFilter {
+    private fun buildCalendar(data: AppData, engine: CycleEngine, o: ExportOptions, today: LocalDate): ExportCalendar {
+        val a = FertilityEstimator.assess(data.periods, today)
+        val safeShown = o.safeDays && a.availability == FertilityAvailability.AVAILABLE
+        val first = engine.periods.firstOrNull()?.let { LocalDate.parse(it.start) }
+        val days = (1..o.month.lengthOfMonth()).map { n ->
+            val d = o.month.atDay(n)
+            val onLogged = engine.periodOn(d) != null
+            ExportCalendarDay(
+                date = d.toString(),
+                period = onLogged && !d.isAfter(today),
+                predicted = (onLogged && d.isAfter(today)) || (!onLogged && engine.isPredictedPeriodDay(d)),
+                phase = if (first != null && !d.isBefore(first)) engine.phaseOn(d)?.phase?.name else null,
+                ovulation = engine.isEstimatedOvulation(d),
+                fertile = safeShown && a.fertilityOn(d) == FertilityEstimate.POTENTIALLY_FERTILE,
+                safe = safeShown && isSafeDay(a, engine, d),
+            )
+        }
+        return ExportCalendar(o.month.toString(), o.safeDays, safeShown, days)
+    }
+
     /** Applies the selection and privacy rules. Anything not explicitly included is absent from the result. */
     fun build(data: AppData, o: ExportOptions, today: LocalDate = LocalDate.now()): ExportData {
         val engine = CycleEngine(data.periods, data.profile.avgCycleLength, data.profile.avgPeriodLength)
+        if (o.type == ReportType.CALENDAR) {
+            // The calendar image carries only the drawn days: no records, notes, moods, weight or statistics.
+            return ExportData(
+                report = o.type.label, from = o.month.atDay(1).toString(), to = o.month.atEndOfMonth().toString(), generatedOn = today.toString(),
+                name = if (o.includeName) data.profile.name.ifBlank { null } else null,
+                calendar = buildCalendar(data, engine, o, today),
+            )
+        }
         fun inRange(s: String) = runCatching { LocalDate.parse(s) }.getOrNull()?.let { !it.isBefore(o.from) && !it.isAfter(o.to) } == true
         fun phase(date: String) = if (o.cyclePhase) engine.phaseOn(LocalDate.parse(date))?.let { it.phase.label + if (it.estimated) " (est.)" else "" } else null
 
