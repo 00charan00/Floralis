@@ -18,8 +18,6 @@ import com.floralis.app.data.models.Flow
 import com.floralis.app.data.models.PeriodRecord
 import com.floralis.app.data.repository.FloralisRepository
 import com.floralis.app.domain.Dates
-import com.floralis.app.domain.cycle.CycleHistoryValidator
-import com.floralis.app.domain.cycle.MissedPeriods
 import com.floralis.app.presentation.MainViewModel
 import com.floralis.app.ui.components.*
 import java.time.LocalDate
@@ -49,34 +47,16 @@ fun PeriodScreen(vm: MainViewModel, onBack: () -> Unit) {
                         Stat(st.longestCycle?.toString() ?: "—", "longest", Modifier.weight(1f))
                     }
                     if (st.usingDefaults || st.periodLengths.isEmpty())
-                        Text("* starting estimate. Log more periods for real averages.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("* from your onboarding estimate — log more periods for real averages.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Prediction confidence: ${st.confidence.label}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                 }
             }
-            val today = LocalDate.now()
-            val history = CycleHistoryValidator.validate(data.periods, today)
-            val onPeriod = engine.periodOn(today) != null
-            val status = MissedPeriods.status(history.starts, st.avgCycle, st.cycleLengths, today, onPeriod)
-            val gaps = MissedPeriods.gaps(history.starts, st.avgCycle, status)
-            if (gaps.isNotEmpty()) item {
-                FloralCard {
-                    Text("Missed periods", style = MaterialTheme.typography.titleMedium)
-                    gaps.forEach { g ->
-                        val range = if (g.end == null) "Since ${g.start.format(Dates.dayMonth)}" else "${g.start.format(Dates.dayMonth)} to ${g.end.format(Dates.dayMonth)}"
-                        Text(
-                            "$range · ${g.days} days" + if (g.skipped > 0) " · ${g.skipped} skipped" else "",
-                            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                    Text("Gaps over 38 days. Typical cycles are 24 to 38 days.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-                }
-            }
-            val preds = if (status != null && status.level >= MissedPeriods.Level.LONGER_THAN_USUAL) emptyList() else engine.predictedPeriods(3)
+            val preds = engine.predictedPeriods(3)
             if (preds.isNotEmpty()) item {
                 FloralCard {
                     Text("Upcoming (predictions)", style = MaterialTheme.typography.titleMedium)
                     preds.forEach { Text("${it.start.format(Dates.dayMonth)} – ${it.end.format(Dates.dayMonth)}  ·  estimate", style = MaterialTheme.typography.bodyMedium) }
-                    Text("Estimates only. Mark the days when it actually starts.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Predictions are never saved as real periods. Log the period when it actually starts.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             item { SectionTitle("History") }

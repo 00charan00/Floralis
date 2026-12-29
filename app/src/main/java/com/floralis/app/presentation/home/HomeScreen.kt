@@ -24,8 +24,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.floralis.app.R
 import com.floralis.app.data.models.DailyFlow
 import com.floralis.app.data.models.Phase
-import com.floralis.app.domain.cycle.CycleHistoryValidator
-import com.floralis.app.domain.cycle.MissedPeriods
 import com.floralis.app.domain.cycle.PeriodDays
 import com.floralis.app.domain.Dates
 import com.floralis.app.domain.cycle.PhaseInfo
@@ -49,9 +47,6 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
     val next = engine.nextPrediction(today)
     val days = engine.daysUntilNextPeriod(today)
     val onPeriod = engine.periodOn(today) != null
-    val history = remember(data.periods, today) { CycleHistoryValidator.validate(data.periods, today) }
-    val missed = remember(history, engine, today, onPeriod) { MissedPeriods.status(history.starts, engine.stats.avgCycle, engine.stats.cycleLengths, today, onPeriod) }
-    val longGap = missed != null && missed.level >= MissedPeriods.Level.LONGER_THAN_USUAL
     val st = engine.stats
     val todaysMoods = data.moods.filter { it.date == todayStr }
     val todaysSymptoms = data.symptoms.filter { it.date == todayStr }
@@ -80,21 +75,10 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
             val attention = buildList {
                 backupProblem?.let { add("Backup folder unavailable ($it). Pick it again in Settings > Backup & Restore.") }
                 if (!notificationsAllowed && anyReminderOn(data)) add("Notifications are off, so reminders won't show.")
-                if (days != null && days < 0 && !onPeriod && !longGap) add("Period is ${-days} day${if (days == -1) "" else "s"} late. Mark period days when it starts.")
+                if (days != null && days < 0 && !onPeriod) add("Period is ${-days} day${if (days == -1) "" else "s"} late. Mark period days when it starts.")
             }
             if (attention.isNotEmpty()) item {
                 FloralCard { attention.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp)) } }
-            }
-            if (longGap && missed != null) item {
-                FloralCard(onClick = { navigate(Routes.PERIOD) }) {
-                    Text("No period for ${missed.daysSince} days", style = MaterialTheme.typography.titleMedium)
-                    if (missed.expectedMissed >= 1) Text("About ${missed.expectedMissed} expected period${if (missed.expectedMissed == 1) "" else "s"} missed.", style = MaterialTheme.typography.bodyMedium)
-                    if (missed.level == MissedPeriods.Level.SEE_PROFESSIONAL) {
-                        Text("Consider seeing a healthcare professional. A pregnancy test may help.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
-                    } else {
-                        Text("Longer than the usual 24 to 38 days. Mark any period days you've had.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
             }
             if (data.settings.weightReminder && weight.dueForUpdate) item {
                 FloralCard(onClick = { navigate(Routes.WEIGHT) }) {
@@ -145,9 +129,9 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
             item {
                 FloralCard {
                     Text("Next period (prediction)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (next == null || longGap) {
-                        Text(if (longGap) "Waiting for your next period" else "Not enough data yet", style = MaterialTheme.typography.titleLarge)
-                        Text(if (longGap && missed != null) "Last one started ${missed.lastStart.format(Dates.medium)}." else "Mark your period days to get predictions.", style = MaterialTheme.typography.bodySmall)
+                    if (next == null) {
+                        Text("Not enough data yet", style = MaterialTheme.typography.titleLarge)
+                        Text("Mark your period days to get predictions.", style = MaterialTheme.typography.bodySmall)
                     } else {
                         Text(next.start.format(Dates.full), style = MaterialTheme.typography.titleLarge)
                         Text(
