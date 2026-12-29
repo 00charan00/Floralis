@@ -29,6 +29,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.floralis.app.data.models.*
 import com.floralis.app.data.repository.FloralisRepository
 import com.floralis.app.domain.Dates
+import com.floralis.app.domain.cycle.DayChance
+import com.floralis.app.domain.cycle.SafeDayStatus
 import com.floralis.app.presentation.MainViewModel
 import com.floralis.app.ui.components.*
 import com.floralis.app.ui.theme.LocalFloralisColors
@@ -46,6 +48,8 @@ fun CalendarScreen(vm: MainViewModel) {
     var month by remember { mutableStateOf(YearMonth.from(today)) }
     var selected by remember { mutableStateOf<LocalDate?>(null) }
     val colors = LocalFloralisColors.current
+    val safeStatus = remember(engine, today) { engine.safeDayStatus(today) }
+    val safeOn = data.settings.showSafeDays && safeStatus == SafeDayStatus.AVAILABLE
 
     // Pre-index by date so each cell is O(1).
     val moodsByDate = remember(data.moods) { data.moods.groupBy { it.date } }
@@ -88,7 +92,7 @@ fun CalendarScreen(vm: MainViewModel) {
                                 val dateStr = date.toString()
                                 val moods = moodsByDate[dateStr].orEmpty()
                                 val hasStar = eventsByDate[dateStr].orEmpty().any { it.important }
-                                val bg = when { isPeriod -> colors.periodActual; isPredicted -> colors.periodPredicted; isOv -> colors.ovulation; else -> Color.Transparent }
+                                val bg = when { isPeriod -> colors.periodActual; isPredicted -> colors.periodPredicted; isOv -> colors.ovulation; safeOn && !date.isBefore(today) && engine.chanceOn(date) == DayChance.LOWER -> colors.safer; else -> Color.Transparent }
                                 val fg = if (isPeriod || isOv) Color.White else MaterialTheme.colorScheme.onSurface
                                 Column(
                                     Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(bg)
@@ -114,7 +118,13 @@ fun CalendarScreen(vm: MainViewModel) {
             }
         }
         Spacer(Modifier.height(10.dp))
-        Legend()
+        Legend(showSafer = safeOn)
+        if (data.settings.showSafeDays) {
+            Text(
+                if (safeOn) "Green days are estimated lower-chance days. ${SafeDayText.DISCLAIMER}" else safeStatus.explanation,
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp),
+            )
+        }
         if (data.periods.isEmpty()) Text("Tip: tap a day to log the start of a period. Predictions appear after your first record.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
@@ -131,7 +141,7 @@ private val WeighInColor = Color(0xFF3F9AA8)
 private fun Modifier.androidxBorder(c: Color) = this.border(BorderStroke(2.dp, c), RoundedCornerShape(14.dp))
 
 @Composable
-private fun Legend() {
+private fun Legend(showSafer: Boolean) {
     val c = LocalFloralisColors.current
     @Composable fun item(color: Color, label: String) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -140,6 +150,7 @@ private fun Legend() {
     }
     FlowRowCompat {
         item(c.periodActual, "Period"); item(c.periodPredicted, "Predicted"); item(c.ovulation, "Est. ovulation")
+        if (showSafer) item(c.safer, "Lower chance (est.)")
         item(WeighInColor, "Weigh-in"); item(Color(0xFFE0A100), "★ Event")
     }
 }
@@ -177,6 +188,9 @@ private fun DayDetail(vm: MainViewModel, date: LocalDate) {
                 else -> null
             }
             status?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            if (data.settings.showSafeDays && !date.isBefore(java.time.LocalDate.now()) && engine.safeDayStatus(java.time.LocalDate.now()) == SafeDayStatus.AVAILABLE) {
+                engine.chanceOn(date)?.let { Text("${SafeDayText.label(it)} (estimate)", style = MaterialTheme.typography.bodySmall) }
+            }
             info?.let { Text("Cycle day ${it.cycleDay} · ${it.phase.label}${if (it.estimated) " (estimated)" else ""}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }

@@ -105,11 +105,9 @@ fun BackupScreen(vm: MainViewModel, onBack: () -> Unit) {
             item {
                 FloralCard {
                     Text("Automatic backup", style = MaterialTheme.typography.titleMedium)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Back up automatically", Modifier.weight(1f))
-                        Switch(s.autoBackup, { on -> vm.updateSettings { it.copy(autoBackup = on) } }, enabled = s.backupFolderUri != null)
-                    }
-                    if (s.backupFolderUri == null) Text("Choose a folder first.", style = MaterialTheme.typography.bodySmall)
+                    Text("Always on", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Text("Floralis backs up to your chosen folder automatically so your records are never lost. This can't be turned off.", style = MaterialTheme.typography.bodySmall)
+                    if (s.backupFolderUri == null) Text("Choose a backup folder above to start.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     Text("How often", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(7 to "Weekly", 14 to "2 weeks", 30 to "Monthly").forEach { (d, label) -> SoftChip(label, s.backupFrequencyDays == d, { vm.updateSettings { it.copy(backupFrequencyDays = d) } }) }
@@ -118,7 +116,7 @@ fun BackupScreen(vm: MainViewModel, onBack: () -> Unit) {
                     Slider(s.backupRetention.toFloat(), { v -> vm.updateSettings { it.copy(backupRetention = v.toInt()) } }, valueRange = 1f..24f, steps = 22)
                     Text("Automatic backups are not password-protected because Floralis never stores your password. Use “Back up now” for an encrypted copy.", style = MaterialTheme.typography.bodySmall)
                     Text("Android runs background work on a best-effort basis and may delay it (for example in battery saver). If a backup is missed, Floralis catches up the next time Android lets it run, and you'll get a notification when it succeeds or fails.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-                    if (s.autoBackup && BackupScheduler.isDue(s.lastBackupDate, s.backupFrequencyDays)) Text("A backup is currently due.", color = MaterialTheme.colorScheme.primary)
+                    if (s.backupFolderUri != null && BackupScheduler.isDue(s.lastBackupDate, s.backupFrequencyDays)) Text("A backup is currently due.", color = MaterialTheme.colorScheme.primary)
                 }
             }
             item {

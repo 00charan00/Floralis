@@ -48,6 +48,9 @@ Don't pass `--offline`: Kotlin 2.5.0 build-tools aren't cached, so it fails. Lon
 - Pluralise with `Dates.days` / the local `count()` helper; never emit "1 days". Dates shown to users are formatted, never raw ISO.
 - Ties (moods, months) must not name a winner in insights or the yearly report.
 
+- **Mandatory name and backup folder.** `MainActivity` gates on `RequiredSetupScreen` until `profile.name` is non-blank and `settings.backupFolderUri` is set (this also catches users from earlier versions). Automatic backup can't be turned off: `Settings.autoBackup` is kept only for file compatibility and `BackupScheduler`/`BackupWorker` key off the folder URI. Instrumented tests can't drive the SAF picker, so they set a fake `backupFolderUri` directly.
+- **Safe days** (`Settings.showSafeDays`, off by default, enabling shows a disclaimer dialog): `CycleEngine.safeDayStatus`/`chanceOn`. Conservative by design: the fertile window is widened by 2-3 days, nothing is shown with fewer than 3 valid cycles, a spread over 7 days, or a late period, and period days are never labelled lower chance. All wording lives in `ui/components/SafeDays.kt` (`SafeDayText`); keep "estimate", "not contraception" and the STI note. `SafeDaysTest` covers it.
+
 ## Testing on the emulator
 
 - `connectedDebugAndroidTest` covers export rendering (`ExportRenderTest`) and core UI flows (`FloralisUiTest`). Pre-grant `POST_NOTIFICATIONS`; wait for "Welcome" rather than below-the-fold lazy items.

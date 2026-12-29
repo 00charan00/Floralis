@@ -51,6 +51,7 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
     val weight = remember(data.weights, data.profile) { Bmi.summary(data.weights, data.profile, today) }
     val ctx = LocalContext.current
     val notificationsAllowed = remember { Notifier.hasPermission(ctx) }
+    val backupProblem = remember(data.settings.backupFolderUri) { com.floralis.app.data.backup.BackupWriter.folderStatus(ctx, data.settings.backupFolderUri) }
     var message by remember { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); message = null } }
@@ -69,6 +70,7 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
 
             // ---- Attention items: only shown when something needs doing ----
             val attention = buildList {
+                backupProblem?.let { add("Automatic backup can't reach your backup folder ($it). Open Settings > Backup & Restore and choose the folder again.") }
                 if (!notificationsAllowed && anyReminderOn(data)) add("Notifications are off, so reminders won't appear. You can enable them in Android settings.")
                 if (days != null && days < 0 && !onPeriod) add("Your period is ${-days} day${if (days == -1) "" else "s"} past the estimate. Tap “Log period” when it starts so predictions stay accurate.")
             }
@@ -140,6 +142,7 @@ fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                     }
                 }
             }
+            if (data.settings.showSafeDays) item { SafeDaysCard(engine, today) }
             if (engine.periods.isNotEmpty()) item {
                 FloralCard(onClick = { navigate(Routes.PERIOD) }) {
                     Text("Cycle at a glance", style = MaterialTheme.typography.titleMedium)

@@ -68,6 +68,7 @@ fun OnboardingScreen(vm: MainViewModel) {
 
     /** Returns an error message if the current step's input is invalid. */
     fun validate(): String? = when (step) {
+        0 -> if (name.isBlank()) "Please tell us what to call you to continue." else null
         1 -> when {
             heightText.isNotBlank() && (height == null || height !in Bmi.MIN_HEIGHT_CM..Bmi.MAX_HEIGHT_CM) -> "Height should be between ${Bmi.MIN_HEIGHT_CM.toInt()} and ${Bmi.MAX_HEIGHT_CM.toInt()} cm."
             weightText.isNotBlank() && (weight == null || weight !in 20f..400f) -> "Weight should be between 20 and 400 kg."
@@ -78,6 +79,7 @@ fun OnboardingScreen(vm: MainViewModel) {
     }
 
     val problem = if (showErrors) validate() else null
+    val nameBad = problem != null && step == 0
     val heightBad = problem != null && step == 1 && heightText.isNotBlank() && (height == null || height !in Bmi.MIN_HEIGHT_CM..Bmi.MAX_HEIGHT_CM)
     val weightBad = problem != null && step == 1 && weightText.isNotBlank() && (weight == null || weight !in 20f..400f)
 
@@ -98,7 +100,7 @@ fun OnboardingScreen(vm: MainViewModel) {
                             Spacer(Modifier.height(6.dp))
                             Text("Everything you enter stays on this device. Floralis works completely offline, has no accounts, no ads, no analytics and doesn't even have permission to use the internet.", style = MaterialTheme.typography.bodyMedium)
                         }
-                        OutlinedTextField(name, { name = it.take(40) }, label = { Text("What should we call you? (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(name, { name = it.take(40) }, label = { Text("What should we call you?") }, singleLine = true, modifier = Modifier.fillMaxWidth(), isError = nameBad)
                     }
                     1 -> {
                         Text("About you", style = MaterialTheme.typography.headlineMedium)

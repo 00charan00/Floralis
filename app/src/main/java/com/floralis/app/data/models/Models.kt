@@ -36,7 +36,10 @@ data class Settings(
     val checkInReminderTime: String = "09:00",
     /** Monthly nudge to log weight (and repeated weekly while overdue). */
     val weightReminder: Boolean = true,
-    val autoBackup: Boolean = false,
+    /** Automatic backup is mandatory in the UI (it can't be switched off); the flag stays for file compatibility. */
+    val autoBackup: Boolean = true,
+    /** Optional, off by default: shows estimated lower/higher-chance days on Home and the Calendar. */
+    val showSafeDays: Boolean = false,
     val backupFrequencyDays: Int = 30,
     val backupRetention: Int = 12,
     val backupFolderUri: String? = null,

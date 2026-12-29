@@ -24,6 +24,7 @@ import androidx.navigation.compose.rememberNavController
 import com.floralis.app.navigation.FloralisNav
 import com.floralis.app.presentation.MainViewModel
 import com.floralis.app.presentation.onboarding.OnboardingScreen
+import com.floralis.app.presentation.onboarding.RequiredSetupScreen
 import com.floralis.app.security.LockScreen
 import com.floralis.app.ui.components.GradientBackground
 import com.floralis.app.ui.theme.FloralisAppTheme
@@ -72,6 +73,8 @@ class MainActivity : FragmentActivity() {
                             !loaded -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                             locked && data.settings.pinHash != null -> LockScreen(vm, this@MainActivity)
                             !data.profile.onboarded -> OnboardingScreen(vm)
+                            // A name and a backup folder are mandatory (also for people who set up an earlier version).
+                            data.profile.name.isBlank() || data.settings.backupFolderUri == null -> RequiredSetupScreen(vm)
                             else -> FloralisNav(vm, navController, pendingRoute.value) { pendingRoute.value = null }
                         }
                     }

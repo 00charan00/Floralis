@@ -94,7 +94,8 @@ object BackupScheduler {
         val app = ctx.applicationContext as FloralisApp
         val wm = WorkManager.getInstance(ctx)
         val s = app.repository.data.value.settings
-        if (s.autoBackup && s.backupFolderUri != null) {
+        // Automatic backup is mandatory: it runs whenever a backup folder has been chosen.
+        if (s.backupFolderUri != null) {
             wm.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<BackupWorker>(1, TimeUnit.DAYS).build())
         } else wm.cancelUniqueWork(WORK)
     }
@@ -105,7 +106,7 @@ class BackupWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         val app = applicationContext as FloralisApp
         if (!app.repository.loaded.value) app.repository.load()
         val s = app.repository.data.value.settings
-        if (!s.autoBackup) return Result.success()
+        if (s.backupFolderUri == null) return Result.success()
         if (!BackupScheduler.isDue(s.lastBackupDate, s.backupFrequencyDays)) return Result.success()
         return when (val r = BackupWriter.writeBackup(applicationContext, null)) {
             is BackupWriter.Outcome.Saved -> {

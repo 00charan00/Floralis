@@ -1,6 +1,8 @@
 package com.floralis.app
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -41,12 +43,16 @@ class FloralisUiTest {
 
     private fun waitFor(text: String) = rule.waitUntil(10_000) { has(text) }
 
-    private fun onboard(name: String = "Sam") = runBlocking { repo.updateProfile { it.copy(name = name, onboarded = true) } }
+    /** A finished setup. The backup folder is a fake URI: the system folder picker can't be driven from a test. */
+    private fun onboard(name: String = "Sam") = runBlocking {
+        repo.updateSettings { it.copy(backupFolderUri = "content://test/backup") }
+        repo.updateProfile { it.copy(name = name, onboarded = true) }
+    }
 
     @Test fun onboardingFlowReachesHome() {
         waitFor("What should we call you?")
         rule.onNodeWithText("Floralis").assertIsDisplayed()
-        rule.onNodeWithText("What should we call you? (optional)").performTextInput("Sam")
+        rule.onNodeWithText("What should we call you?").performTextInput("Sam")
         rule.onNodeWithText("Continue").performClick()   // -> about you
         waitFor("About you")
         rule.onNodeWithText("Skip").performClick()       // dob, height, weight
@@ -54,14 +60,39 @@ class FloralisUiTest {
         rule.onNodeWithText("Skip").performClick()       // last period
         waitFor("Gentle reminders")
         rule.onNodeWithText("Start blooming").performClick()
+        // The mandatory backup folder comes next; the picker can't be driven here, so the choice is made directly.
+        waitFor("Automatic backup")
+        rule.onNodeWithText("Continue").assertIsNotEnabled()
+        runBlocking { repo.updateSettings { it.copy(backupFolderUri = "content://test/backup") } }
         waitFor("Welcome")
         rule.onNodeWithText("Welcome", substring = true).assertIsDisplayed()
         assertTrue(repo.data.value.profile.onboarded)
         assertEquals("Sam", repo.data.value.profile.name)
     }
 
+    @Test fun nameIsRequiredToLeaveTheFirstStep() {
+        waitFor("What should we call you?")
+        rule.onNodeWithText("Continue").performClick()
+        waitFor("Please tell us what to call you")
+        assertFalse(has("About you"))
+    }
+
+    @Test fun existingUserWithoutNameOrFolderMustFinishSetup() {
+        runBlocking { repo.updateProfile { it.copy(onboarded = true) } }   // an earlier version's profile: no name, no folder
+        waitFor("Almost there")
+        rule.onNodeWithText("Continue").assertIsNotEnabled()
+        rule.onNodeWithText("What should we call you?").performTextInput("Sam")
+        rule.onNodeWithText("Continue").assertIsNotEnabled()   // still needs the backup folder
+        runBlocking { repo.updateSettings { it.copy(backupFolderUri = "content://test/backup") } }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Continue")).fetchSemanticsNodes().isNotEmpty() && try { rule.onNodeWithText("Continue").assertIsEnabled(); true } catch (_: AssertionError) { false } }
+        rule.onNodeWithText("Continue").performClick()
+        waitFor("Welcome")
+        assertEquals("Sam", repo.data.value.profile.name)
+    }
+
     @Test fun invalidHeightBlocksOnboardingAndShowsAMessage() {
         waitFor("What should we call you?")
+        rule.onNodeWithText("What should we call you?").performTextInput("Sam")
         rule.onNodeWithText("Continue").performClick()
         waitFor("About you")
         rule.onNodeWithText("Height (cm)").performTextInput("50")

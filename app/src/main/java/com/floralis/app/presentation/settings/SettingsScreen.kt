@@ -43,6 +43,7 @@ fun SettingsScreen(vm: MainViewModel, navigate: (String) -> Unit) {
     var showPinRemove by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var editName by remember { mutableStateOf(false) }
+    var confirmSafeDays by remember { mutableStateOf(false) }
     var newReminder by remember { mutableStateOf(false) }
     var notifGranted by remember { mutableStateOf(Notifier.hasPermission(ctx)) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notifGranted = it }
@@ -64,6 +65,14 @@ fun SettingsScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                 Text("Starting period length: ${p.avgPeriodLength} days", style = MaterialTheme.typography.labelLarge)
                 Slider(p.avgPeriodLength.toFloat(), { v -> vm.updateProfile { it.copy(avgPeriodLength = v.toInt()) } }, valueRange = 2f..10f, steps = 7)
                 Text("These are only used until you've logged enough periods for Floralis to learn your real averages.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        item {
+            FloralCard {
+                Text(SafeDayText.TITLE, style = MaterialTheme.typography.titleMedium)
+                ToggleRow("Show safe days", s.showSafeDays) { on -> if (on) confirmSafeDays = true else vm.updateSettings { it.copy(showSafeDays = false) } }
+                Text(SafeDayText.SETTINGS_INTRO, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -153,8 +162,21 @@ fun SettingsScreen(vm: MainViewModel, navigate: (String) -> Unit) {
         AlertDialog(
             onDismissRequest = { editName = false }, title = { Text("Your name") },
             text = { OutlinedTextField(name, { name = it.take(40) }, singleLine = true) },
-            confirmButton = { TextButton({ vm.updateProfile { it.copy(name = name.trim()) }; editName = false }) { Text("Save") } },
+            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { vm.updateProfile { it.copy(name = name.trim()) }; editName = false }) { Text("Save") } },
             dismissButton = { TextButton({ editName = false }) { Text("Cancel") } },
+        )
+    }
+    if (confirmSafeDays) {
+        AlertDialog(
+            onDismissRequest = { confirmSafeDays = false }, title = { Text("Before you turn this on") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(SafeDayText.DISCLAIMER)
+                    Text("Estimates only appear once you have at least 3 completed, fairly regular cycles logged.")
+                }
+            },
+            confirmButton = { TextButton({ vm.updateSettings { it.copy(showSafeDays = true) }; confirmSafeDays = false }) { Text("I understand, turn on") } },
+            dismissButton = { TextButton({ confirmSafeDays = false }) { Text("Cancel") } },
         )
     }
     if (newReminder) {
