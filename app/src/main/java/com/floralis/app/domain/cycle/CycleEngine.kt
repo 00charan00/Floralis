@@ -85,12 +85,8 @@ class CycleEngine(
 
     val lastStart: LocalDate? get() = periods.lastOrNull()?.startDate()
 
-    /** The period (if any) covering [date]. An open period (no end) is assumed to last the average length. */
-    fun periodOn(date: LocalDate): PeriodRecord? = periods.firstOrNull { p ->
-        val s = p.startDate()
-        val e = p.endDate() ?: s.plusDays((stats.avgPeriod - 1).toLong())
-        !date.isBefore(s) && !date.isAfter(e)
-    }
+    /** The period (if any) covering [date], using the one shared rule in [PeriodDays.bounds]. */
+    fun periodOn(date: LocalDate): PeriodRecord? = periods.firstOrNull { p -> PeriodDays.bounds(p, stats.avgPeriod)?.contains(date) == true }
 
     fun isOngoing(today: LocalDate): Boolean {
         val p = periods.lastOrNull() ?: return false

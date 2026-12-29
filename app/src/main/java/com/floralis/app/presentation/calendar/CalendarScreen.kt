@@ -103,18 +103,18 @@ fun CalendarScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                                 val moods = moodsByDate[dateStr].orEmpty()
                                 // Flow intensity: a deeper pink for heavier flow. No fill + outline = flow recorded as none;
                                 // full pink with an open ring below = nothing recorded yet for that day.
-                                val dayFlow = if (isPeriod) data.periods.firstOrNull { PeriodDays.bounds(it)?.contains(date) == true }?.let { PeriodDays.flowOn(it, date) } else null
+                                val dayFlow = if (isPeriod) engine.periodOn(date)?.let { PeriodDays.flowOn(it, date) } else null
                                 val recorded = dayFlow != null
                                 val periodAlpha = when (dayFlow) { null -> 1f; DailyFlow.NONE -> 0f; DailyFlow.SPOTTING -> .38f; DailyFlow.LIGHT -> .58f; DailyFlow.MEDIUM -> .8f; DailyFlow.HEAVY -> 1f }
-                                // Phase tint for every other day, from the first logged period onwards.
+                                // Phases are a thin bar under the day, never a fill, so they can't be mistaken for period days.
                                 val phase = if (firstStart != null && !date.isBefore(firstStart)) engine.phaseOn(date)?.phase else null
-                                val phaseTint = when (phase) {
-                                    Phase.FOLLICULAR -> FollicularColor; Phase.LUTEAL -> LutealColor; Phase.OVULATION -> colors.ovulation
-                                    else -> null
-                                }?.copy(alpha = .22f)
+                                val phaseBar = when (phase) {
+                                    Phase.MENSTRUAL -> colors.periodActual; Phase.FOLLICULAR -> FollicularColor
+                                    Phase.OVULATION -> colors.ovulation; Phase.LUTEAL -> LutealColor; null -> null
+                                }
                                 val bg = when {
                                     isPeriod -> colors.periodActual.copy(alpha = periodAlpha); isPredicted -> colors.periodPredicted; isOv -> colors.ovulation
-                                    phaseTint != null -> phaseTint; else -> Color.Transparent
+                                    else -> Color.Transparent
                                 }
                                 val onDark = (isPeriod && periodAlpha >= .8f) || (!isPeriod && isOv)
                                 val fg = if (onDark) Color.White else MaterialTheme.colorScheme.onSurface
@@ -126,7 +126,7 @@ fun CalendarScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                                             dayFlow == DailyFlow.NONE -> Modifier.androidxBorder(colors.periodActual)
                                             else -> Modifier
                                         })
-                                        .padding(vertical = 4.dp),
+                                        .padding(top = 4.dp, bottom = 3.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -140,6 +140,7 @@ fun CalendarScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                                         if (fertileOn && isSafeDay(fertility, engine, date)) Box(Modifier.size(5.dp).clip(CircleShape).background(SafeColor))
                                         if (isPeriod && !recorded) Box(Modifier.size(5.dp).border(1.dp, Color.White, CircleShape))
                                     }
+                                    Box(Modifier.fillMaxWidth(.7f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(phaseBar ?: Color.Transparent))
                                 }
                             }
                         }
@@ -176,16 +177,24 @@ private fun Modifier.androidxBorder(c: Color) = this.border(BorderStroke(2.dp, c
 @Composable
 private fun Legend(showFertile: Boolean) {
     val c = LocalFloralisColors.current
-    @Composable fun item(color: Color, label: String) {
+    @Composable fun item(color: Color, label: String, bar: Boolean = false) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(12.dp).clip(CircleShape).background(color)); Spacer(Modifier.width(4.dp)); Text(label, style = MaterialTheme.typography.labelSmall)
+            if (bar) Box(Modifier.width(14.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(color))
+            else Box(Modifier.size(12.dp).clip(CircleShape).background(color))
+            Spacer(Modifier.width(4.dp)); Text(label, style = MaterialTheme.typography.labelSmall)
         }
     }
-    FlowRowCompat {
-        item(c.periodActual, "Period"); item(c.periodPredicted, "Predicted"); item(FollicularColor, "Follicular")
-        item(c.ovulation, "Ovulation"); item(LutealColor, "Luteal")
-        if (showFertile) { item(c.fertileMark, "Fertile"); item(SafeColor, "Safe") }
-        item(WeighInColor, "Weigh-in")
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRowCompat {
+            item(c.periodActual, "Period"); item(c.periodPredicted, "Predicted"); item(c.ovulation, "Ovulation day")
+            if (showFertile) { item(c.fertileMark, "Fertile"); item(SafeColor, "Safe") }
+            item(WeighInColor, "Weigh-in")
+        }
+        FlowRowCompat {
+            Text("Phase bar:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            item(c.periodActual, "Menstrual", bar = true); item(FollicularColor, "Follicular", bar = true)
+            item(c.ovulation, "Ovulation", bar = true); item(LutealColor, "Luteal", bar = true)
+        }
     }
 }
 
@@ -208,7 +217,8 @@ private fun DayDetail(vm: MainViewModel, date: LocalDate) {
     val today = LocalDate.now()
     val fertility = remember(data.periods, today) { FertilityEstimator.assess(data.periods, today) }
     // The logged period this day belongs to (if any), for per-day flow.
-    val flowPeriod = period?.let { p -> data.periods.firstOrNull { it.id == p.id } }?.takeIf { PeriodDays.bounds(it)?.contains(date) == true }
+    val flowPeriod = period
+    val canEnd = !date.isAfter(today) && PeriodDays.endedOn(data.periods, date) != null && period?.end != ds
     var message by remember { mutableStateOf<String?>(null) }
     var showMood by remember { mutableStateOf(false) }
 
@@ -251,6 +261,10 @@ private fun DayDetail(vm: MainViewModel, date: LocalDate) {
                             else vm.saveDailyFlow(flowPeriod.id, date, if (current == f) null else f) { message = it }
                         })
                     }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    if (flowPeriod == null) SoftButton("Period started", { vm.startPeriod(date) { message = it } })
+                    if (canEnd) SoftButton("Period ended", { vm.endPeriod(date) { message = it } })
                 }
                 if (flowPeriod != null) SoftButton("Not a period day", { vm.setPeriodDay(date, null) { message = it } })
             }

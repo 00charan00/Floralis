@@ -113,10 +113,11 @@ object FertilityEstimator {
         val history = CycleHistoryValidator.validate(periods, today)
         val cutoff = today.minusMonths(12)
         val relevant = history.issues.filter { it.date == null || !it.date.isBefore(cutoff) }
+        // Same period-day rule as the calendar, so a day is never a period day in one place and not in another.
+        val openDays = CycleEngine(periods).stats.avgPeriod
+        // Days of an unfinished period after today are only expected, not recorded, so they stop at today here.
         val ranges = periods.mapNotNull { r ->
-            val s = runCatching { LocalDate.parse(r.start) }.getOrNull() ?: return@mapNotNull null
-            val e = r.end?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: minOf(today, s.plusDays(13))
-            if (e.isBefore(s)) null else s..e
+            PeriodDays.bounds(r, openDays)?.let { b -> if (r.end == null && b.endInclusive.isAfter(today)) b.start..maxOf(b.start, today) else b }
         }
 
         fun result(a: FertilityAvailability, method: FertilityMethod? = null, window: IntRange? = null, maxDay: Int? = null, considered: Int = 0, outside: Int = 0) =

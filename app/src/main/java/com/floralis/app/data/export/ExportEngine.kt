@@ -98,13 +98,13 @@ object ExportEngine {
             val idx = (month.atDay(1).dayOfWeek.value - 1) + date.dayOfMonth - 1
             val x = left + cw * (idx % 7); val y = top + 60f + ch * (idx / 7)
             val r = RectF(x + 4f, y + 4f, x + cw - 4f, y + ch - 4f)
-            val phaseColor = when (day.phase) { "FOLLICULAR" -> follicular; "LUTEAL" -> luteal; "OVULATION" -> lavender; else -> null }
+            // Phases are a bar under the number, never a fill, matching the in-app calendar.
+            val phaseColor = when (day.phase) { "MENSTRUAL" -> rose; "FOLLICULAR" -> follicular; "LUTEAL" -> luteal; "OVULATION" -> lavender; else -> null }
             var dark = false
             when {
                 day.period -> { fill.color = rose; dark = true }
                 day.predicted -> fill.color = predictedPink
                 day.ovulation -> { fill.color = lavender; dark = true }
-                phaseColor != null -> fill.color = (phaseColor and 0x00FFFFFF) or (0x40 shl 24)
                 else -> fill.color = Color.TRANSPARENT
             }
             c.drawRoundRect(r, 26f, 26f, fill)
@@ -113,23 +113,31 @@ object ExportEngine {
             val dots = listOfNotNull(fertileOrange.takeIf { day.fertile }, safeGreen.takeIf { day.safe })
             dots.forEachIndexed { i, col ->
                 dot.color = col
-                c.drawCircle(x + cw / 2 + (i - (dots.size - 1) / 2f) * 24f, y + 98f, 8f, dot)
+                c.drawCircle(x + cw / 2 + (i - (dots.size - 1) / 2f) * 24f, y + 88f, 8f, dot)
+            }
+            if (phaseColor != null) {
+                fill.color = if (dark && phaseColor == rose) Color.WHITE else phaseColor
+                c.drawRoundRect(RectF(x + cw * .18f, y + ch - 26f, x + cw * .82f, y + ch - 16f), 5f, 5f, fill)
             }
         }
 
         // Legend
+        // Circles = day markers; bars = phase.
         val legend = buildList {
-            add(rose to "Period"); add(predictedPink to "Predicted"); add(follicular to "Follicular")
-            add(lavender to "Ovulation"); add(luteal to "Luteal")
-            if (cal.safeShown) { add(fertileOrange to "Fertile"); add(safeGreen to "Safe") }
+            add(Triple(rose, "Period", false)); add(Triple(predictedPink, "Predicted", false)); add(Triple(lavender, "Ovulation day", false))
+            if (cal.safeShown) { add(Triple(fertileOrange, "Fertile", false)); add(Triple(safeGreen, "Safe", false)) }
+            add(Triple(rose, "Menstrual", true)); add(Triple(follicular, "Follicular", true))
+            add(Triple(lavender, "Ovulation", true)); add(Triple(luteal, "Luteal", true))
         }
         val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = plum; textSize = 30f }
         val sw = Paint(Paint.ANTI_ALIAS_FLAG)
         var lx = 60f; var ly = top + 60f + weeks * ch + 90f
-        legend.forEach { (col, label) ->
+        var phaseRow = false
+        legend.forEach { (col, label, bar) ->
             val need = 44f + lp.measureText(label) + 36f
-            if (lx + need > w - 60f) { lx = 60f; ly += 52f }
-            sw.color = col; c.drawCircle(lx + 14f, ly - 10f, 14f, sw)
+            if ((bar && !phaseRow) || lx + need > w - 60f) { lx = 60f; ly += 52f; phaseRow = phaseRow || bar }
+            sw.color = col
+            if (bar) c.drawRoundRect(RectF(lx, ly - 15f, lx + 30f, ly - 5f), 5f, 5f, sw) else c.drawCircle(lx + 14f, ly - 10f, 14f, sw)
             c.drawText(label, lx + 40f, ly, lp)
             lx += need
         }

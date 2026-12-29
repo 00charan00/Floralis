@@ -13,7 +13,7 @@ class PeriodDayEditTest {
     private var n = 0
     private fun id() = "new${++n}"
     private fun p(id: String, start: String, end: String?) = PeriodRecord(id, start, end)
-    private fun set(ps: List<PeriodRecord>, date: String, flow: DailyFlow?) = PeriodDays.setDay(ps, d(date), flow, today, ::id)
+    private fun set(ps: List<PeriodRecord>, date: String, flow: DailyFlow?) = PeriodDays.setDay(ps, d(date), flow, today, 5, ::id)
     private fun spans(e: PeriodDays.DayEdit) = e.periods.map { it.start to it.end }
 
     @Test fun dayAfterTheEndExtendsAPeriodThatRanLonger() {
@@ -74,6 +74,42 @@ class PeriodDayEditTest {
         assertNotNull(set(emptyList(), "2027-01-21", DailyFlow.LIGHT).error)
         assertNotNull(set(emptyList(), "2027-01-10", DailyFlow.NONE).error)
         assertNull(set(emptyList(), "2027-01-10", null).error)
+    }
+
+    // ---- one rule for an open (started, not ended) period ----
+    @Test fun anOpenPeriodCoversTheUsualLengthNotFourteenDays() {
+        val open = p("o", "2027-01-15", null)
+        assertEquals(d("2027-01-15")..d("2027-01-19"), PeriodDays.bounds(open, 5))
+        // The cycle engine uses the same rule: five 5-day periods make the usual length 5.
+        val history = (0..4).map { i -> d("2026-08-01").plusDays(30L * i).let { p("h$i", it.toString(), it.plusDays(4).toString()) } }
+        val engine = com.floralis.app.domain.cycle.CycleEngine(history + open)
+        assertEquals(5, engine.stats.avgPeriod)
+        assertNotNull(engine.periodOn(d("2027-01-19"))); assertNull(engine.periodOn(d("2027-01-20")))
+    }
+
+    @Test fun recordingFlowLaterInAnOpenPeriodExtendsItAndKeepsItOpen() {
+        val e = set(listOf(p("o", "2027-01-12", null)), "2027-01-18", DailyFlow.LIGHT)   // day 7, usual length 5
+        assertNull(e.error)
+        val o = e.periods.single()
+        assertNull(o.end)
+        assertEquals(d("2027-01-12")..d("2027-01-18"), PeriodDays.bounds(o, 5))
+    }
+
+    @Test fun periodEndedCanShortenOrLengthen() {
+        val open = p("o", "2027-01-10", null)
+        assertEquals("2027-01-13", PeriodDays.endedOn(listOf(open), d("2027-01-13"))!!.end)
+        val closed = p("c", "2027-01-10", "2027-01-14")
+        assertEquals("2027-01-17", PeriodDays.endedOn(listOf(closed), d("2027-01-17"))!!.end)
+        assertEquals("2027-01-12", PeriodDays.endedOn(listOf(closed), d("2027-01-12"))!!.end)
+        assertNull(PeriodDays.endedOn(listOf(closed), d("2027-01-24")))   // more than 14 days after the start
+        assertNull(PeriodDays.endedOn(emptyList(), d("2027-01-12")))
+    }
+
+    @Test fun aNewStartInsideAPeriodInProgressIsRejected() {
+        val r = com.floralis.app.data.repository.FloralisRepository(java.io.File(System.getProperty("java.io.tmpdir"), "fl-${System.nanoTime()}"))
+        val open = p("o", "2027-01-10", null)
+        assertNotNull(r.validatePeriod(p("n", "2027-01-16", null), listOf(open)))
+        assertNull(r.validatePeriod(p("n", "2027-02-08", null), listOf(open)))
     }
 
     @Test fun anOpenPeriodCanBeShortenedFromTheMiddle() {

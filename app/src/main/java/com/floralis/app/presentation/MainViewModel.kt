@@ -77,9 +77,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         savePeriod(PeriodRecord(FloralisRepository.newId(), date.toString(), null), onResult)
     }
 
+    /** Ends the latest period that started up to 14 days before [date] on [date]; it can make the period longer or shorter. */
     fun endPeriod(date: LocalDate = LocalDate.now(), onResult: (String?) -> Unit = {}) {
-        val open = data.value.periods.lastOrNull { it.end == null } ?: return onResult("There's no period in progress.")
-        savePeriod(open.copy(end = date.toString()), onResult)
+        viewModelScope.launch { onResult(repo.endPeriodOn(date)) }
     }
 
     /** Marks [date] as a period day with [flow], or (null) as not a period day. Periods grow, shrink, split or appear as needed. */
