@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Floralis</string>
+    <string name="widget_period_label">Period countdown</string>
+    <string name="widget_cycle_label">Cycle status</string>
+    <string name="widget_mood_label">Mood</string>
+    <string name="widget_calendar_label">Mini calendar</string>
+    <string name="widget_period_desc">Days until your estimated next period</string>
+    <string name="widget_cycle_desc">Current cycle day and phase</string>
+    <string name="widget_mood_desc">Log today\'s mood in one tap</string>
+    <string name="widget_calendar_desc">Month overview with period and predictions</string>
+</resources>

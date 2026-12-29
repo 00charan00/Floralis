@@ -1,0 +1,334 @@
+package com.floralis.app.presentation.home
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.floralis.app.R
+import com.floralis.app.data.models.Phase
+import com.floralis.app.domain.Dates
+import com.floralis.app.domain.cycle.PhaseInfo
+import com.floralis.app.domain.health.Bmi
+import com.floralis.app.navigation.Routes
+import com.floralis.app.notifications.Notifier
+import com.floralis.app.presentation.MainViewModel
+import com.floralis.app.ui.components.*
+import com.floralis.app.ui.theme.LocalFloralisColors
+import java.time.LocalDate
+import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
+
+@Composable
+fun HomeScreen(vm: MainViewModel, navigate: (String) -> Unit) {
+    val data by vm.data.collectAsStateWithLifecycle()
+    val engine by vm.engine.collectAsStateWithLifecycle()
+    val today = rememberToday()
+    val todayStr = today.toString()
+    val info = engine.phaseOn(today)
+    val next = engine.nextPrediction(today)
+    val days = engine.daysUntilNextPeriod(today)
+    val onPeriod = engine.periodOn(today) != null
+    val st = engine.stats
+    val todaysMoods = data.moods.filter { it.date == todayStr }
+    val todaysSymptoms = data.symptoms.filter { it.date == todayStr }
+    val weight = remember(data.weights, data.profile) { Bmi.summary(data.weights, data.profile, today) }
+    val ctx = LocalContext.current
+    val notificationsAllowed = remember { Notifier.hasPermission(ctx) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); message = null } }
+
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            item {
+                Row(Modifier.statusBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(Dates.greeting(data.profile.name), style = MaterialTheme.typography.headlineMedium)
+                        Text(today.format(Dates.full), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Image(painterResource(R.drawable.floralis_logo), "Floralis", Modifier.size(48.dp))
+                }
+            }
+
+            // ---- Attention items: only shown when something needs doing ----
+            val attention = buildList {
+                if (!notificationsAllowed && anyReminderOn(data)) add("Notifications are off, so reminders won't appear. You can enable them in Android settings.")
+                if (days != null && days < 0 && !onPeriod) add("Your period is ${-days} day${if (days == -1) "" else "s"} past the estimate. Tap “Log period” when it starts so predictions stay accurate.")
+            }
+            if (attention.isNotEmpty()) item {
+                FloralCard { attention.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp)) } }
+            }
+            if (data.settings.weightReminder && weight.dueForUpdate) item {
+                FloralCard(onClick = { navigate(Routes.WEIGHT) }) {
+                    Text("⏰ Monthly weigh-in", style = MaterialTheme.typography.titleMedium)
+                    Text(if (weight.latest == null) "Add your weight to start tracking BMI." else "It's been a month since your last entry. Tap to update your weight.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+
+            // ---- Cycle ----
+            item {
+                FloralCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CycleRing(info, Modifier.size(132.dp))
+                        Spacer(Modifier.width(18.dp))
+                        Column(Modifier.weight(1f)) {
+                            if (info == null) {
+                                Text("Welcome 🌸", style = MaterialTheme.typography.titleLarge)
+                                Text("Log your first period to unlock cycle day, phases and predictions.", style = MaterialTheme.typography.bodyMedium)
+                            } else {
+                                Text("${info.phase.label} phase${if (info.estimated) " (est.)" else ""}", style = MaterialTheme.typography.titleLarge)
+                                Text(if (onPeriod) "Period in progress" else "Not on your period", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.height(6.dp))
+                                Text("Cycle day ${info.cycleDay} of ~${info.cycleLength}", style = MaterialTheme.typography.bodySmall)
+                                Text("Next: ${info.nextPhase.label} in ${info.daysUntilNextPhase} day${if (info.daysUntilNextPhase == 1) "" else "s"}", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                FloralCard {
+                    Text("Next period (prediction)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (next == null) {
+                        Text("Not enough data yet", style = MaterialTheme.typography.titleLarge)
+                        Text("Add the start date of your last period and Floralis will estimate the next one.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Text(next.start.format(Dates.full), style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            when {
+                                days == null -> ""
+                                days > 1 -> "In about $days days"
+                                days == 1 -> "Tomorrow, approximately"
+                                days == 0 -> "Estimated to start today"
+                                else -> "${-days} day${if (days == -1) "" else "s"} past the estimate"
+                            },
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text("Expected to last about ${st.avgPeriod} days (${next.start.format(Dates.dayMonth)} – ${next.end.format(Dates.dayMonth)})", style = MaterialTheme.typography.bodySmall)
+                        engine.lastStart?.let { last ->
+                            val cycleStartForOv = if (!next.start.isBefore(today)) last else next.start
+                            val ov = engine.ovulationFor(cycleStartForOv)
+                            val fw = engine.fertileWindowFor(cycleStartForOv)
+                            Spacer(Modifier.height(8.dp))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .3f))
+                            Spacer(Modifier.height(8.dp))
+                            Text("Estimated ovulation: ${ov.format(Dates.dayMonth)}${relative(ov, today)}", style = MaterialTheme.typography.bodyMedium)
+                            Text("Estimated fertile window: ${fw.start.format(Dates.dayMonth)} – ${fw.endInclusive.format(Dates.dayMonth)}", style = MaterialTheme.typography.bodyMedium)
+                            Text("Estimates only. Not contraception or medical advice.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(
+                            st.confidence.label + if (st.usingDefaults) " · based on your starting estimate, not logged history" else " · based on ${st.cycleLengths.size} logged cycle(s)",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+            }
+            if (engine.periods.isNotEmpty()) item {
+                FloralCard(onClick = { navigate(Routes.PERIOD) }) {
+                    Text("Cycle at a glance", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth()) {
+                        Stat(if (st.usingDefaults) "${st.avgCycle}*" else "${st.avgCycle}", "avg cycle (days)", Modifier.weight(1f))
+                        Stat(if (st.periodLengths.isEmpty()) "${st.avgPeriod}*" else "${st.avgPeriod}", "avg period (days)", Modifier.weight(1f))
+                        Stat(if (st.shortestCycle != null) "${st.shortestCycle}–${st.longestCycle}" else "—", "cycle range", Modifier.weight(1f))
+                    }
+                    engine.lastStart?.let { Text("Last period started ${it.format(Dates.medium)} (${ChronoUnit.DAYS.between(it, today).toInt().let { n -> if (n == 0) "today" else "${Dates.days(n)} ago" }})", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+                    Text("${engine.periods.size} period${if (engine.periods.size == 1) "" else "s"} logged" + if (st.usingDefaults || st.periodLengths.isEmpty()) " · * from your starting estimate" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            // ---- Today ----
+            item {
+                FloralCard {
+                    Text("Today", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(6.dp))
+                    if (todaysMoods.isEmpty()) Text("No mood logged yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else Text("Mood: " + todaysMoods.joinToString("  ") { "${it.emoji} ${it.name}" })
+                    if (todaysSymptoms.isEmpty()) Text("No symptoms logged", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else Text("Symptoms: " + todaysSymptoms.joinToString { "${it.name} (${it.severity.lowercase()})" })
+                    val dueMeds = data.medications.filter { m ->
+                        LocalDate.parse(m.startDate) <= today && (m.endDate == null || LocalDate.parse(m.endDate) >= today) &&
+                            when (m.repeat) { "ONCE" -> m.startDate == todayStr; "WEEKLY" -> LocalDate.parse(m.startDate).dayOfWeek == today.dayOfWeek; else -> true }
+                    }.sortedBy { it.time }
+                    if (dueMeds.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text("Medication", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        dueMeds.forEach { m ->
+                            val log = data.medicationLogs.firstOrNull { it.medicationId == m.id && it.date == todayStr }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("${m.time}  ${m.name}${if (m.dosage.isNotBlank()) " · ${m.dosage}" else ""}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                SoftChip(if (log?.status == "TAKEN") "✓ Taken" else "Taken", log?.status == "TAKEN", { vm.logMedication(m.id, today, "TAKEN") })
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- Body: weight & BMI ----
+            item {
+                FloralCard(onClick = { navigate(Routes.WEIGHT) }) {
+                    Text("Weight & BMI", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(6.dp))
+                    val latest = weight.latest
+                    if (latest == null) Text("No weight logged yet. Tap to add one.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else {
+                        Row(Modifier.fillMaxWidth()) {
+                            Stat("${"%.1f".format(latest.kg)} kg", "weight", Modifier.weight(1f))
+                            Stat(weight.bmi?.let { "%.1f".format(it.value) } ?: "—", "BMI", Modifier.weight(1f))
+                            Stat(weight.changeSinceLastMonthKg?.let { "%+.1f".format(it) } ?: "—", "kg vs last month", Modifier.weight(1f))
+                        }
+                        weight.bmi?.category?.let { Text(it.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp)) }
+                        if (weight.heightCm == null) Text("Add your height to see BMI.", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "Logged ${LocalDate.parse(latest.date).format(Dates.medium)} · next update " + (weight.nextDue?.let { if (weight.dueForUpdate) "due now" else "around ${it.format(Dates.dayMonth)}" } ?: "now"),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            // ---- Last 7 days ----
+            item {
+                FloralCard(onClick = { navigate(Routes.CHECKIN) }) {
+                    Text("Your week", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    val week = (6 downTo 0).map { today.minusDays(it.toLong()) }
+                    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales.get(0)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        week.forEach { d ->
+                            val m = data.moods.filter { it.date == d.toString() }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(d.dayOfWeek.getDisplayName(TextStyle.SHORT, locale).take(2), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(m.firstOrNull()?.emoji ?: "·", style = MaterialTheme.typography.headlineSmall)
+                                val isPeriod = engine.periodOn(d) != null
+                                Canvas(Modifier.size(6.dp)) { if (isPeriod) drawCircle(Color(0xFFC2506E)) }
+                            }
+                        }
+                    }
+                    val logged = week.count { d -> data.moods.any { it.date == d.toString() } || data.symptoms.any { it.date == d.toString() } }
+                    Text("Checked in on $logged of 7 days · ● period day", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+
+            // ---- Coming up ----
+            item { ComingUp(vm) }
+
+            item {
+                SectionTitle("Quick actions")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        IconBadge(Icons.Default.WaterDrop, if (engine.isOngoing(today)) "End period" else "Log period", {
+                            if (engine.isOngoing(today)) vm.endPeriod(today) { message = it ?: "Period ended 🌸" }
+                            else vm.startPeriod(today) { message = it ?: "Period started. Take care 💗" }
+                        })
+                    }
+                    item { IconBadge(Icons.Default.EmojiEmotions, "Log mood", { navigate(Routes.CHECKIN) }) }
+                    item { IconBadge(Icons.Default.Healing, "Log symptoms", { navigate(Routes.CHECKIN) }) }
+                    item { IconBadge(Icons.Default.MonitorWeight, "Log weight", { navigate(Routes.WEIGHT) }) }
+                    item { IconBadge(Icons.Default.CalendarMonth, "Calendar", { navigate(Routes.CALENDAR) }) }
+                    item { IconBadge(Icons.Default.Medication, "Medication", { navigate(Routes.MEDS) }) }
+                }
+            }
+            item {
+                SectionTitle("Explore")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SoftButton("Insights", { navigate(Routes.INSIGHTS) }, Modifier.weight(1f))
+                    SoftButton("Periods", { navigate(Routes.PERIOD) }, Modifier.weight(1f))
+                    SoftButton("Reports", { navigate(Routes.REPORTS) }, Modifier.weight(1f))
+                }
+            }
+            item { Text("Estimates are not medical advice. Everything stays on this device.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+    }
+}
+
+private fun anyReminderOn(d: com.floralis.app.data.models.AppData) =
+    d.settings.periodReminder || d.settings.moodReminder || d.settings.checkInReminder || d.settings.weightReminder || d.medications.isNotEmpty()
+
+private fun relative(date: LocalDate, today: LocalDate): String {
+    val n = ChronoUnit.DAYS.between(today, date).toInt()
+    return when { n > 1 -> " (in $n days)"; n == 1 -> " (tomorrow)"; n == 0 -> " (today)"; n == -1 -> " (yesterday)"; else -> " (${-n} days ago)" }
+}
+
+@Composable
+private fun ComingUp(vm: MainViewModel) {
+    val data by vm.data.collectAsStateWithLifecycle()
+    val today = LocalDate.now()
+    val reminders = remember(data) { Notifier.computeReminders(data).sortedBy { it.at }.take(3) }
+    val events = remember(data.events) { data.events.filter { it.date >= today.toString() && it.date <= today.plusDays(14).toString() }.sortedBy { it.date }.take(3) }
+    FloralCard {
+        Text("Coming up", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(6.dp))
+        if (reminders.isEmpty() && events.isEmpty()) Text("Nothing scheduled. Add reminders in Settings or events in the calendar.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        events.forEach { Text("${if (it.important) "★" else "📌"} ${LocalDate.parse(it.date).format(Dates.dayMonth)} · ${it.title}", style = MaterialTheme.typography.bodyMedium) }
+        reminders.forEach {
+            val whenText = if (it.at.toLocalDate() == today) "Today" else if (it.at.toLocalDate() == today.plusDays(1)) "Tomorrow" else it.at.toLocalDate().format(Dates.dayMonth)
+            Text("🔔 $whenText ${"%02d:%02d".format(it.at.hour, it.at.minute)} · ${if (data.settings.discreetNotifications) "Reminder" else it.title}", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/** Circular cycle progression with the four phases drawn as arcs and a marker for today. */
+@Composable
+fun CycleRing(info: PhaseInfo?, modifier: Modifier = Modifier) {
+    val colors = LocalFloralisColors.current
+    val phaseColors = mapOf(
+        // Each phase needs a colour that is clearly visible on the white card (the palette's `secondary` is too pale).
+        Phase.MENSTRUAL to colors.periodActual, Phase.FOLLICULAR to Color(0xFFE8A0B8),
+        Phase.OVULATION to colors.ovulation, Phase.LUTEAL to Color(0xFFC9B3E8),
+    )
+    val track = MaterialTheme.colorScheme.outline.copy(alpha = .25f)
+    Box(modifier, Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val stroke = 16.dp.toPx()
+            val d = Size(size.width - stroke, size.height - stroke)
+            val tl = Offset(stroke / 2, stroke / 2)
+            if (info == null) {
+                drawArc(track, 0f, 360f, false, tl, d, style = Stroke(stroke, cap = StrokeCap.Round))
+            } else {
+                // approximate phase proportions for drawing only
+                val len = info.cycleLength.toFloat()
+                val period = (len * .18f)
+                val ov = (len * .14f)
+                val seg = listOf(Phase.MENSTRUAL to period, Phase.FOLLICULAR to (len - 14f - period - ov / 2), Phase.OVULATION to ov, Phase.LUTEAL to (len - (len - 14f + ov / 2)))
+                var start = -90f
+                seg.forEach { s ->
+                    val sweep = s.second / len * 360f
+                    drawArc(phaseColors.getValue(s.first).copy(alpha = if (s.first == info.phase) 1f else .5f), start + 2f, (sweep - 4f).coerceAtLeast(1f), false, tl, d, style = Stroke(stroke, cap = StrokeCap.Round))
+                    start += sweep
+                }
+                // today marker
+                val ang = Math.toRadians((-90f + (info.cycleDay - 0.5f) / len * 360f).toDouble())
+                val r = d.width / 2
+                val c = Offset(size.width / 2 + (r * Math.cos(ang)).toFloat(), size.height / 2 + (r * Math.sin(ang)).toFloat())
+                drawCircle(Color.White, stroke * .75f, c)
+                drawCircle(phaseColors.getValue(info.phase), stroke * .5f, c)
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (info == null) Text("🌸", style = MaterialTheme.typography.headlineLarge)
+            else {
+                Text("Day", style = MaterialTheme.typography.labelSmall)
+                Text("${info.cycleDay}", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
+            }
+        }
+    }
+}
