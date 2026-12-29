@@ -32,7 +32,9 @@ import com.floralis.app.data.repository.FloralisRepository
 import com.floralis.app.domain.Dates
 import com.floralis.app.domain.cycle.FertilityAvailability
 import com.floralis.app.domain.cycle.FertilityEstimate
+import com.floralis.app.domain.cycle.CycleHistoryValidator
 import com.floralis.app.domain.cycle.FertilityEstimator
+import com.floralis.app.domain.cycle.MissedPeriods
 import com.floralis.app.domain.cycle.isSafeDay
 import com.floralis.app.domain.cycle.MenstrualStatus
 import com.floralis.app.domain.cycle.PeriodDays
@@ -56,6 +58,10 @@ fun CalendarScreen(vm: MainViewModel, navigate: (String) -> Unit) {
     // Recognised calendar methods on validated history; independent of the period colouring and of CycleEngine's predictions.
     val fertility = remember(data.periods, today) { FertilityEstimator.assess(data.periods, today) }
     val fertileOn = data.settings.showSafeDays && fertility.availability == FertilityAvailability.AVAILABLE
+    val missed = remember(data.periods, engine, today) {
+        MissedPeriods.status(CycleHistoryValidator.validate(data.periods, today).starts, engine.stats.avgCycle, engine.stats.cycleLengths, today, engine.periodOn(today) != null)
+    }
+    val longGap = missed != null && missed.level >= MissedPeriods.Level.LONGER_THAN_USUAL
     val firstStart = remember(engine) { engine.periods.firstOrNull()?.let { LocalDate.parse(it.start) } }
 
     // Pre-index by date so each cell is O(1).
@@ -97,7 +103,8 @@ fun CalendarScreen(vm: MainViewModel, navigate: (String) -> Unit) {
                                 // Only today and past days of a logged period are "actual". Later days of a period that is
                                 // still open are just the expected length, so they use the predicted style.
                                 val isPeriod = onLoggedPeriod && !date.isAfter(today)
-                                val isPredicted = (onLoggedPeriod && date.isAfter(today)) || (!onLoggedPeriod && engine.isPredictedPeriodDay(date))
+                                // Predictions look forward only, and stop while a period is overdue by more than 38 days.
+                                val isPredicted = (onLoggedPeriod && date.isAfter(today)) || (!onLoggedPeriod && !date.isBefore(today) && !longGap && engine.isPredictedPeriodDay(date))
                                 val isOv = engine.isEstimatedOvulation(date)
                                 val dateStr = date.toString()
                                 val moods = moodsByDate[dateStr].orEmpty()
