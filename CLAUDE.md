@@ -1,8 +1,23 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for Claude Code (claude.ai/code) when working in this repository. `README.md` has the user-facing description.
 
-Floralis is an offline Android cycle/mood/weight tracker (Kotlin, Jetpack Compose, Material 3, MVVM). Single module `:app`, package `com.floralis.app`. Hard product constraints: **no INTERNET permission, no database, no accounts/analytics/cloud**, one theme (Blush Pink, light-only). Journal and Self-care features were deliberately removed; don't reintroduce them. See `README.md` for the product-level description and known platform limitations.
+Floralis is an offline Android period/mood/weight tracker. Kotlin, Jetpack Compose, Material 3, MVVM. Single module `:app`, package `com.floralis.app`.
+
+## Product rules (don't break these)
+
+- **No `INTERNET` permission, no database, no accounts, analytics or cloud.**
+- **One theme** (Blush Pink, light only, `ui/theme/Theme.kt` `FloralisAppTheme`). Don't add theme switching.
+- **Removed on purpose, don't bring back:**
+  - the Journal and Self-care features;
+  - calendar events / notes (`events.json` and `CalendarEvent` are still read, for file compatibility only);
+  - FAQs;
+  - PDF, JSON and CSV export.
+- **Short copy.** The user asked for short, crisp text everywhere; avoid long sentences and paragraphs.
+- **Estimates stay labelled as estimates:**
+  - predictions are never saved as `PeriodRecord`s;
+  - nothing is ever worded as a diagnosis (pregnancy or otherwise);
+  - thresholds and methods must come from a published source, never be invented.
 
 ## Commands
 
@@ -11,55 +26,147 @@ Run from the repo root (Windows: `.\gradlew.bat`).
 ```
 ./gradlew app:assembleDebug                      # build
 ./gradlew app:testDebugUnitTest                  # all JVM unit tests (the main verification loop)
-./gradlew app:testDebugUnitTest --tests "com.floralis.app.BmiTest"            # one class
-./gradlew app:testDebugUnitTest --tests "com.floralis.app.BmiTest.whoCategoryBoundaries"   # one test
-./gradlew app:assembleDebugAndroidTest           # compile instrumented tests (needs a device to actually run)
-./gradlew app:connectedDebugAndroidTest          # run them on a device/emulator
+./gradlew app:testDebugUnitTest --tests "com.floralis.app.BmiTest"                          # one class
+./gradlew app:testDebugUnitTest --tests "com.floralis.app.BmiTest.whoInternationalBoundaries"  # one test
+./gradlew app:assembleDebugAndroidTest           # compile instrumented tests
+./gradlew app:connectedDebugAndroidTest          # run them (needs a device/emulator)
 ./gradlew app:assembleRelease                    # unsigned; R8 makes this slow (~2 min)
 ./gradlew app:lintDebug
 ```
 
-Don't pass `--offline`: Kotlin 2.5.0 build-tools aren't cached, so it fails. Long Gradle runs can exceed the IDE shell timeout; run them in the background and poll. The toolchain is bleeding-edge: AGP 9.5.3 (built-in Kotlin; there is no `kotlin-android` plugin), Kotlin 2.5.0, Compose BOM 2026.12, `compileSdk` 37.1 (Compose 1.13 requires it), `minSdk` 26. Versions live in `gradle/libs.versions.toml`.
+- Don't pass `--offline`: the Kotlin 2.5.0 build tools aren't cached, so it fails.
+- Long Gradle runs can exceed the IDE shell timeout; run them in the background and poll.
+- Quick Gradle runs can finish in seconds from cache. To confirm a test actually ran, check `app/build/test-results/testDebugUnitTest/TEST-*.xml`.
+- **Toolchain** (bleeding edge; versions live in `gradle/libs.versions.toml`):
+  - AGP 9.5.3 with built-in Kotlin, so there is no `kotlin-android` plugin;
+  - Kotlin 2.5.0 and Compose BOM 2026.12;
+  - `compileSdk` 37.1 (Compose 1.13 requires it) and `minSdk` 26.
 
 ## Architecture
 
-**Single source of truth.** `FloralisRepository` (`data/repository`) holds a `StateFlow<AppData>` and is the only writer. Every mutation validates, persists atomically, then publishes. Screens, widgets, workers, notification receivers and backups all read `repository.data`. `FloralisApp` owns it (`app.repository`) and wires `repository.onChanged` to refresh Glance widgets, reschedule alarms and re-evaluate the backup worker, so **any repository write has those side effects**. Receivers/workers/widgets run outside the UI and must call `repository.load()` if `loaded` is false before reading.
+**Single source of truth.**
+- `FloralisRepository` (`data/repository`) holds a `StateFlow<AppData>` and is the only writer. Every mutation validates, persists atomically, then publishes.
+- Screens, widgets, workers, notification receivers and backups all read `repository.data`.
+- `FloralisApp` owns the repository (`app.repository`) and wires `repository.onChanged` to refresh widgets, reschedule alarms and re-check the backup worker. So **any repository write has those side effects**.
+- Receivers, workers and widgets run outside the UI and must call `repository.load()` if `loaded` is false.
 
-**Storage.** No database: `JsonStore` writes one JSON file per collection under `files/data/` (tmp file, fsync, rename; `.bak` fallback on corruption; the bad file is kept as `.corrupt`). Models are in `data/models/Models.kt`; dates are ISO strings (`yyyy-MM-dd`), times `HH:mm`. Each file wrapper carries a `schema` int, but there is **no migration code yet**. Decoding uses `ignoreUnknownKeys`, which is how files from removed features still load. Adding a field = give it a default.
+**Storage.**
+- `JsonStore` writes one JSON file per collection under `files/data/`: tmp file, fsync, rename; `.bak` fallback on corruption, and the bad file kept as `.corrupt`.
+- Models live in `data/models/Models.kt`. Dates are ISO strings (`yyyy-MM-dd`), times `HH:mm`.
+- Each file carries a `schema` int, but **there is no migration code yet**.
+- Decoding uses `ignoreUnknownKeys`, which is how files from removed features still load. **Adding a field = give it a default.**
 
-**Domain logic is pure and unit-tested** (no Android types): `domain/cycle/CycleEngine` (averages from the last 6 valid cycles of 15–60 days, falls back to onboarding values; predictions, ovulation = next period − 14 days, phases), `domain/health/Bmi` (BMI from unrounded kg/m², WHO categories plus separate Asian risk ranges, adult categories only from age 20; `Profile.heightHistory` so each weight uses the height in effect on its date; one-month weigh-in rule and reminder schedule), `domain/cycle/FertilityEstimator` + `CycleHistory` (validated completed cycles) + `PeriodDays` (per-day flow, pruned to the period's dates), `domain/insights/*`. Predictions are estimates: never persist them as `PeriodRecord`s, and keep the "estimate / not medical advice" labelling.
+**Domain logic is pure Kotlin and unit-tested** (no Android types):
+- `domain/cycle/CycleEngine`:
+  - averages over the last 6 valid cycles of 15–60 days, falling back to onboarding values;
+  - predictions; ovulation = next period − 14 days (a rough guide);
+  - phases, and `periodOn`.
+- `domain/cycle/PeriodDays`: which days belong to a period, per-day flow, Period ended (`endedOn`), and day marking (`setDay`).
+- `domain/cycle/CycleHistory` (`CycleHistoryValidator`): validated, completed, logged cycles only.
+- `domain/cycle/FertilityEstimator`: fertile window, plus `isSafeDay(assessment, engine, date)`.
+- `domain/health/Bmi`: BMI, WHO and Asian ranges, height history, weigh-in schedule.
+- `domain/insights/*`: insights and the yearly report.
 
-**UI.** `MainActivity` (a `FragmentActivity`, required for `BiometricPrompt`; do not switch to `AppCompatActivity`, the app theme isn't AppCompat) gates on: loaded, then PIN lock (`security/LockScreen`, locks again in `onStop`), then onboarding, then `navigation/Navigation.kt`. One shared `MainViewModel` fronts the repository for all screens. Bottom tabs are Home, Calendar, Check-in, Settings; other screens are routes in `Routes`. Widgets/notifications deep-link via an `"route"` intent extra handled in `FloralisNav`. The single theme is `ui/theme/Theme.kt` (`FloralisAppTheme`); don't add theme switching.
+**UI.**
+- `MainActivity` is a `FragmentActivity`, required for `BiometricPrompt`. Don't switch to `AppCompatActivity`: the theme isn't AppCompat.
+- It gates on, in order: loaded, PIN lock (`security/LockScreen`), required setup, onboarding, then `navigation/Navigation.kt`.
+- One shared `MainViewModel` fronts the repository for all screens.
+- Bottom tabs are Home, Calendar, Check-in and Settings; other screens are routes in `Routes`.
+- Widgets and notifications deep-link through a `"route"` intent extra, handled in `FloralisNav`.
+- To open Share & Export pre-filled, set `vm.exportPreset` and navigate to `Routes.SHARE` (Calendar and Yearly report do this).
 
-**Reminders.** `notifications/Notifier.computeReminders()` is a pure function that derives every reminder (period, mood, check-in, weight, custom, medications) from `AppData`. `rescheduleAll` cancels the previously registered keys (kept in SharedPreferences) and re-arms with AlarmManager (exact when allowed, inexact fallback). Alarms are one-shot: `ReminderReceiver` shows the notification then reschedules. `BootReceiver` re-arms after reboot/update/time change. The weight reminder repeats weekly while overdue (not daily).
+**Reminders.**
+- `notifications/Notifier.computeReminders()` is a pure function that derives every reminder from `AppData`: period, mood, check-in, weight, custom and medications.
+- `rescheduleAll` cancels the previously registered keys (kept in SharedPreferences) and re-arms them with AlarmManager. It uses exact alarms when allowed and falls back to inexact.
+- Alarms are one-shot: `ReminderReceiver` shows the notification, then reschedules.
+- `BootReceiver` re-arms everything after a reboot, an app update or a time change.
+- The weight reminder repeats weekly while overdue, not daily.
 
-**Widgets** (`widgets/Widgets.kt`, Jetpack Glance): four widgets read the repository directly. The mood widget logs through an `ActionCallback`. Override is `provideGlance` (not `provideContent`).
+**Widgets** (`widgets/Widgets.kt`, Jetpack Glance):
+- Four widgets: period countdown, cycle status, mood and mini calendar.
+- They read the repository directly.
+- The mood widget logs through an `ActionCallback`.
+- Override `provideGlance` and call `provideContent` inside it.
 
-**Backup / export** (two separate paths with different privacy rules):
-- `data/backup/BackupManager`: JSON envelope with a SHA-256 checksum over the encoded `AppData`; optional AES-256-GCM (PBKDF2) wrapper. PIN hash/salt and the backup folder URI are stripped from backups and preserved from the device on restore. `validate()` fully checks before `restore()` replaces anything. `BackupWriter`/`BackupScheduler` write to a SAF folder and run via WorkManager (daily check, backs up when due, which doubles as missed-backup catch-up). Automatic backups are unencrypted by design (no stored password).
-- `data/export`: `ExportFilter` builds a privacy-filtered `ExportData` (everything sensitive is opt-in) and `ExportEngine` renders **PNG only** (PDF/JSON/CSV were removed on purpose; don't re-add them) into `cacheDir/exports`: a month calendar image (`ReportType.CALENDAR`: period, predicted, all phases, optional fertile/safe dots, no records or notes) or a summary card, shared via FileProvider (`res/xml/file_paths.xml` exposes only that folder). **Weight, height and BMI must never appear in shared exports**, only in full backups; `ExportAndInsightsTest` enforces this.
+**Backup and export are separate paths with different privacy rules.**
+- `data/backup/BackupManager` (full backup):
+  - a JSON envelope with a SHA-256 checksum, optionally wrapped in AES-256-GCM (PBKDF2);
+  - `validate()` fully checks a file before `restore()` replaces anything;
+  - `BackupWriter` and `BackupScheduler` write to a SAF folder through WorkManager: a daily check that backs up when due, which doubles as missed-backup catch-up;
+  - automatic backups are unencrypted by design, because no password is stored.
+- `data/export` (sharing):
+  - `ExportFilter` builds a privacy-filtered `ExportData`, where everything sensitive is opt-in;
+  - `ExportEngine` renders **PNG only** into `cacheDir/exports`, shared through FileProvider (`res/xml/file_paths.xml` exposes only that folder);
+  - the images are a month calendar (`ReportType.CALENDAR`: period, predicted, ovulation day, phase bars, optional fertile/safe dots, no records or notes) or a summary card;
+  - **weight, height and BMI must never appear in shared exports**, only in full backups. `ExportAndInsightsTest` enforces this.
 
-## Invariants found by device testing
+## Invariants (most found by device testing)
 
-- **Backup checksum** is computed over the stored `data` `JsonElement` (`BackupManager.checksumOf`), not over re-encoded typed `AppData`. Re-encoding changes with every model change and would reject all older backups. `BackupCompatTest` guards this. `pinHash`, `pinSalt`, `pinLength` and the backup folder URI are stripped from backups and preserved from the device on restore.
-- **Lock policy** (`security/LockPolicy`): 30 s grace after backgrounding, 180 s while an external flow (SAF picker, share sheet) is open via `vm.beginExternalFlow()`; screen-off locks immediately. Call `beginExternalFlow()` before launching any new picker/share intent, otherwise the user gets re-locked on return. The `NavHostController` is hoisted above the lock/onboarding switch so the user keeps their place.
-- **Widgets** must collect `repository.data` *inside* `provideContent` (`collectAsState`); reading it once in `provideGlance` leaves them stale.
-- **`MainActivity` declares `configChanges`** so rotation does not recreate it (in-progress form input survives). Screens with fixed layouts must stay scrollable for landscape (Calendar, lock keypad, dialogs).
-- Pluralise with `Dates.days` / the local `count()` helper; never emit "1 days". Dates shown to users are formatted, never raw ISO.
-- Ties (moods, months) must not name a winner in insights or the yearly report.
-- **One period-day rule** (`PeriodDays.bounds(p, openDays)`): an open period (started, not ended) covers the usual period length (`stats.avgPeriod`), or up to its last recorded-flow day if later, max 14 days. `CycleEngine.periodOn`, the calendar, Home and `FertilityEstimator` all use it; never add a second definition (an earlier 5-vs-14-day mismatch caused phantom period days). "Period ended" (`PeriodDays.endedOn`) moves the end of the latest period started up to 14 days before, so it can lengthen or shorten it.
-- **Phases are a thin bar under each calendar day, never a cell fill** (in-app and in the PNG export). A light phase tint was indistinguishable from "Predicted" and users read it as predicted period days.
+**Periods and calendar**
+- **One period-day rule:** `PeriodDays.bounds(p, openDays)`.
+  - A closed period covers start to end.
+  - An open period (started, not ended) covers the usual period length (`stats.avgPeriod`), or up to its last recorded-flow day if that's later, at most 14 days.
+  - `CycleEngine.periodOn`, the calendar, Home, `setDay` and `FertilityEstimator` all use it. Never add a second definition: an earlier 5-day vs 14-day mismatch produced phantom period days.
+  - `FertilityEstimator` caps open periods at today, because later days are only expected.
+- **Period started / ended:**
+  - `startPeriod` creates an open period; `validatePeriod` rejects a start inside a period that is still in progress (14-day reach).
+  - "Period ended" (`PeriodDays.endedOn`) moves the end of the latest period that started up to 14 days earlier, so it can lengthen or shorten it.
+  - Marking a later day's flow in an open period extends it and keeps it open.
+- **Calendar look:**
+  - Phases are a thin bar under each day, never a cell fill, both in the app and in the PNG export. A light phase tint looked identical to "Predicted", and users read it as predicted period days.
+  - Cell fills are only: logged period (alpha by flow), predicted period, estimated ovulation day.
 
-- **Mandatory name and backup folder.** `MainActivity` gates on `RequiredSetupScreen` until `profile.name` is non-blank and `settings.backupFolderUri` is set (this also catches users from earlier versions). Automatic backup can't be turned off: `Settings.autoBackup` is kept only for file compatibility and `BackupScheduler`/`BackupWorker` key off the folder URI. Instrumented tests can't drive the SAF picker, so they set a fake `backupFolderUri` directly.
-- **Fertile-window estimate** (`Settings.showSafeDays`, off by default, enabling shows a disclaimer dialog): `FertilityEstimator.assess` uses either the Standard Days Method (days 8-19, cycles 26-32) or the WHO Calendar Rhythm Method (shortest-18 / longest-11 over 6 cycles), never combined and with no added margins. Only validated, completed, logged cycles count; it reports nothing for too little history, irregular cycles, a suspected missed period, invalid history or a late period. The user asked for "safe days" wording: a safe day (`isSafeDay` in `SafeDays.kt`) is outside the window and not a logged or predicted period day; unknown days are never safe. Home shows today's status and the next safe range; the calendar shows safe/fertile dots and all four phases. Keep copy short, always with the one-line `SafeDayText.DISCLAIMER` (estimate, not contraception, no STI protection), and never word anything as a pregnancy diagnosis. No FAQs anywhere. `FertilityEstimatorTest` and `SafeDayTest` cover it.
+**Safe days / fertile window** (`Settings.showSafeDays`, off by default; turning it on shows a disclaimer)
+- `FertilityEstimator.assess` uses either the Standard Days Method (days 8–19, cycles 26–32) or the WHO Calendar Rhythm Method (shortest − 18 / longest − 11 over 6 cycles). The two are never combined and no margins are added.
+- Only validated, completed, logged cycles count. It reports nothing for:
+  - too little history;
+  - irregular cycles;
+  - a suspected missed period;
+  - invalid history;
+  - a late period.
+- The user asked for "safe days" wording. A safe day (`isSafeDay`) is outside the window and not a logged or predicted period day; unknown days are never safe.
+- Home shows today's status and the next safe range. The calendar shows fertile/safe dots.
+- All wording lives in `ui/components/SafeDays.kt` (`SafeDayText`). Always include the one-line `DISCLAIMER`: estimate, not contraception, no STI protection.
+- Covered by `FertilityEstimatorTest` and `SafeDayTest`.
 
-## Testing on the emulator
+**Data and backup**
+- The **backup checksum** is computed over the stored `data` `JsonElement` (`BackupManager.checksumOf`), not over re-encoded typed `AppData`. Re-encoding changes with every model change and would reject all older backups; `BackupCompatTest` guards this.
+- `pinHash`, `pinSalt`, `pinLength` and the backup folder URI are stripped from backups, and the device's own values are kept on restore.
+- **Mandatory name and backup folder:** `MainActivity` gates on `RequiredSetupScreen` until `profile.name` is non-blank and `settings.backupFolderUri` is set.
+- Automatic backup can't be turned off. `Settings.autoBackup` exists only for file compatibility; the scheduler keys off the folder URI.
 
-- `connectedDebugAndroidTest` covers export rendering (`ExportRenderTest`) and core UI flows (`FloralisUiTest`). Pre-grant `POST_NOTIFICATIONS`; wait for "Welcome" rather than below-the-fold lazy items.
-- Manual driving: the first tap after a `uiautomator dump` is swallowed (send a dummy tap first); `FLAG_SECURE` blacks out screenshots while a PIN is set; screenshots omit dialogs but UI dumps include them; `am broadcast` cannot reach the non-exported receivers.
+**App behaviour**
+- **Lock policy** (`security/LockPolicy`):
+  - 30 s grace after backgrounding, 180 s while an external flow (SAF picker, share sheet) is open; screen-off locks immediately.
+  - Call `vm.beginExternalFlow()` before launching any picker or share intent, or the user is re-locked on return.
+  - The `NavHostController` is hoisted above the lock/onboarding switch, so the user keeps their place.
+- **Widgets** must collect `repository.data` *inside* `provideContent` (`collectAsState`); reading it once leaves them stale.
+- **Rotation:** `MainActivity` declares `configChanges`, so rotating doesn't recreate it and form input survives. Fixed layouts must stay scrollable for landscape (Calendar, lock keypad, dialogs).
+- **Text:**
+  - Pluralise with `Dates.days` or the local `count()` helper; never "1 days".
+  - Dates shown to users are always formatted, never raw ISO.
+  - Ties (moods, months) must not name a winner in insights or the yearly report.
 
-## Gotchas
+## Testing
 
-- Unit tests run on the JVM with `unitTests.isReturnDefaultValues = true`, so `android.util.*` (e.g. `Base64`, used by `PinHasher`) returns defaults. PIN hashing is covered only in `androidTest`. Keep new logic in plain Kotlin where possible so it stays JVM-testable.
-- `res/` launcher assets (`drawable-nodpi/ic_launcher_fg.png`, `floralis_logo.png`) were generated from the supplied logo; the adaptive icon background colour is `ic_launcher_background`.
-- Widgets, share sheet, SAF backup/restore, PIN lock, a real alarm notification, PNG and PDF (via `PdfRenderer`) have now been exercised on the API 37 emulator. Not yet exercised: encrypted backup with a password, the automatic-backup WorkManager run, process death, physical-device biometrics.
+- **Unit tests** run on the JVM with `unitTests.isReturnDefaultValues = true`, so `android.util.*` (for example `Base64`, used by `PinHasher`) returns defaults. PIN hashing is only covered in `androidTest`. Keep new logic in plain Kotlin so it stays JVM-testable.
+- **Instrumented tests** (`connectedDebugAndroidTest`): `ExportRenderTest` (PNG rendering, share intent, FileProvider, cleanup) and `FloralisUiTest` (core flows).
+  - Pre-grant `POST_NOTIFICATIONS`, and wait for "Welcome" rather than below-the-fold lazy items.
+  - They set a fake `backupFolderUri`, because they can't drive the SAF picker.
+- **Driving the emulator by hand:**
+  - The first tap after a `uiautomator dump` is swallowed, so send a dummy tap first.
+  - `FLAG_SECURE` blacks out screenshots while a PIN is set.
+  - Screenshots omit dialogs, but UI dumps include them.
+  - `am broadcast` can't reach the non-exported receivers.
+- **Device coverage:**
+  - Exercised on the API 37 emulator: widgets, share sheet, SAF backup/restore, PIN lock, a real alarm notification, PNG export.
+  - Not yet exercised:
+    - the new calendar PNG and phase bars on a device;
+    - encrypted backup with a password;
+    - the automatic-backup WorkManager run;
+    - process death;
+    - physical-device biometrics.
+
+## Other gotchas
+
+- The `res/` launcher assets (`drawable-nodpi/ic_launcher_fg.png`, `floralis_logo.png`) were generated from the supplied logo. The adaptive icon background colour is `ic_launcher_background`.

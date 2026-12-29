@@ -1,85 +1,127 @@
 # Floralis 🌸 — Your little space to bloom
 
-An offline menstrual-cycle, mood, weight/BMI and medication tracker for Android. Kotlin, Jetpack Compose, Material 3, MVVM.
-One theme (Blush Pink), logo from the supplied artwork.
+An offline Android tracker for periods, cycle phases, mood, symptoms, weight/BMI and medication.
+Kotlin, Jetpack Compose, Material 3, MVVM. One theme (Blush Pink, light only).
 
-**Privacy model:** no backend, no database, no accounts, no ads, no analytics, no cloud. The app does **not** declare
-`android.permission.INTERNET`. All data is stored as JSON files in the app's private storage.
+## Privacy
 
-## Build & run
+- No internet: the app does not declare `android.permission.INTERNET`.
+- No backend, database, accounts, ads, analytics or cloud.
+- All data lives as JSON files in the app's private storage.
+- Optional PIN lock (with biometrics). Screenshots are blocked while a PIN is set.
+- Sharing only happens when you choose it, through Android's share sheet.
 
-* Android Studio, JDK 17+, Android SDK 37.1 (`compileSdk`), `minSdk` 26.
-* `./gradlew assembleDebug` · unit tests: `./gradlew testDebugUnitTest` · device tests: `./gradlew connectedDebugAndroidTest`
-* Release: `./gradlew assembleRelease` (unsigned; sign with your own keystore).
+## Features
 
-## Architecture
+| Area | What it does |
+|---|---|
+| **Home** | Cycle day and phase, next period estimate, today's flow, safe-days card (optional), mood/symptoms/medication for today, weight & BMI, last 7 days, upcoming reminders, quick actions. |
+| **Calendar** | Month view. Fills: logged period (darker = heavier flow), predicted period, estimated ovulation day. A thin bar under each day shows the phase (menstrual, follicular, ovulation, luteal). Dots: fertile, safe, weigh-in, symptoms. Tap a day to start or end a period, set that day's flow, or add a mood. Share icon exports the month as an image. |
+| **Periods** | **Period started** / **Period ended** buttons (Home and Calendar). Per-day flow (none, spotting, light, medium, heavy). Marking or unmarking single days makes a period longer, shorter, split or merged. Full history with edit and delete. |
+| **Check-in** | Moods (built-in and custom) with intensity and notes; symptoms with severity. |
+| **Safe days** | Off by default; turning it on shows a disclaimer. See [Safe days](#safe-days). |
+| **Weight & BMI** | Weight log, BMI per entry, monthly weigh-in reminder. See [Weight & BMI](#weight--bmi). |
+| **Insights & yearly report** | Cycle and period length trends, mood and symptom frequency, mood by phase. |
+| **Medication** | Daily, weekly or one-off reminders with a "taken" log. |
+| **Share & Export** | PNG images only: a month calendar with phases (and safe days if you choose), or a summary card. |
+| **Backup & restore** | Automatic and manual backups to a folder you pick. See [Backup & restore](#backup--restore). |
+| **Widgets** | Period countdown, cycle status, one-tap mood, mini calendar. |
+| **Pregnancy & safer sex** | Short offline information page. |
 
-```
-com.floralis.app
-├─ data/models      Serializable models + schema version
-├─ data/local       JsonStore: mutex-guarded, atomic (tmp → fsync → rename), .bak recovery, .corrupt evidence
-├─ data/repository  FloralisRepository: single source of truth (StateFlow<AppData>), validation, all writes
-├─ data/backup      BackupManager (JSON/ZIP, SHA-256, AES-GCM), BackupWriter (SAF), BackupScheduler/Worker
-├─ data/export      ExportFilter (privacy), ExportEngine (PDF/PNG/JSON/CSV, FileProvider sharing)
-├─ domain/cycle     CycleEngine – pure cycle maths and predictions
-├─ domain/health    Bmi – BMI, WHO adult categories, weight trend, monthly weigh-in rule
-├─ domain/insights  InsightsCalculator, YearlyReport
-├─ presentation/*   Compose screens + MainViewModel
-├─ widgets          Four Glance widgets (read the same repository)
-├─ notifications    Notifier (AlarmManager scheduling), receivers
-├─ security         PIN hashing (PBKDF2), lock screen, biometric
-└─ ui               theme (single Blush Pink theme), components, charts (Compose Canvas)
-```
+On first launch the app asks for your name and a backup folder. Both are required.
 
-Files: `profile.json settings.json periods.json moods.json symptoms.json weights.json medications.json
-reminders.json events.json` under `files/data/`. Leftover files from removed features (journal, self-care) are ignored.
-Every file has a `schema` field for migrations. Unknown keys are ignored so older apps can read newer files.
-Any repository change triggers widget refresh and notification/backup rescheduling.
+## How the estimates work
 
-## Predictions
+Everything below is an **estimate, not medical advice or contraception**, and the app labels it that way.
+Predictions are never saved as real period records.
 
-Predictions use the average of up to the last 6 valid cycles (15–60 days); with no history they fall back to the
-onboarding estimate. Ovulation is estimated as 14 days before the next predicted period; the "fertile window" is
-ovulation −5…+1 days. These are **estimates, not medical advice or contraception guidance**. Predictions are never
-saved as period records; confidence (none/low/moderate/good) is shown with them.
+### Periods and predictions
+- **Cycle length:** average of up to the last 6 valid cycles (15 to 60 days). With no history it uses the values from onboarding.
+- **Period length:** average of your logged periods that have an end date.
+- **A period that has started but not ended** lasts your usual period length. Recording flow on a later day extends it to that day, up to 14 days. **Period ended** sets the real end, which can be earlier or later. Days of it after today show as predicted.
+- **Ovulation (rough guide):** 14 days before the next predicted period.
+- **Phases:** menstrual, then follicular, ovulation (about 3 days around the estimated ovulation day), then luteal.
+- **Confidence** (none, low, moderate, good) is shown with predictions.
 
-## Backup & restore
+### Safe days
+The fertile window uses one recognised calendar method, never both:
+- **Standard Days Method** (CDC / Georgetown IRH): cycle days 8 to 19, for cycles that are mostly 26 to 32 days.
+- **Calendar Rhythm Method** (WHO): from your last 6 cycles, shortest − 18 to longest − 11.
 
-* Manual backup to a SAF folder; names `Floralis_Backup_YYYY-MM.json`, plus `.enc` when password-protected.
-  Existing files are never overwritten (a `-2`, `-3` suffix is added).
-* Envelope contains app name, creation date, backup/app version, categories and a SHA-256 checksum over the data.
-  Restore fully validates (format, version, checksum) in memory **before** touching existing data.
-* PIN hash/salt and the backup folder URI are never written to backups, and are preserved on restore.
-* Encryption: AES-256-GCM with a PBKDF2-HMAC-SHA256 key (standard JCA classes only).
-* Automatic backups: WorkManager checks daily and backs up when due (default monthly, keep 12), which also
-  catches up missed runs.
+Only logged, completed and validated cycles count. There's no estimate when:
+- there are fewer than 3 cycles;
+- cycles are too irregular;
+- a period may be missing from the log;
+- the logged dates don't add up;
+- the current period is late.
+
+A **safe day** is outside the fertile window and not a logged or predicted period day. A day that can't be estimated is never safe.
+Every screen that mentions safe days adds: *Estimate only. Not contraception. No protection from STIs.*
 
 ## Weight & BMI
 
-Height (cm) is stored in the profile, weights (kg) in `weights.json`, one entry per day. BMI = kg / m² with the WHO adult
-cut-offs (18.5 / 25 / 30). Categories are hidden when the date of birth says the user is under 18. BMI is a screening
-number, not a diagnosis, and the app says so. A weigh-in is due one month after the last entry; the reminder fires at
-09:00 on the due date and then **weekly** (not daily) until a weight is logged. Weight, height and BMI are never included
-in shared exports (only in full backups).
+- **BMI** is kg / m², calculated without rounding. It uses the height that applied on each weight's date, so changing your height doesn't rewrite older results. A height *correction* does update all of them.
+- **Categories:** WHO adult categories (underweight, normal, overweight, obese I–III). The Asian risk ranges (cut-offs 23 and 27.5) are shown alongside, not instead.
+- **Age:** under 20, only the number is shown, because adult categories don't apply.
+- **Reminders:** a weigh-in is due a month after your last entry. If you're overdue, the reminder repeats weekly, not daily.
+- **Not shared:** weight, height and BMI never appear in shared images. They are only in full backups.
 
-## Known platform limitations (documented, not hidden)
+## Backup & restore
 
-* **WorkManager is best-effort.** Android may delay automatic backups (Doze, battery saver, OEM restrictions).
-* **Automatic backups are unencrypted**, because the app deliberately never stores your password. Use "Back up now"
-  for an encrypted copy.
-* **Exact alarms** (`SCHEDULE_EXACT_ALARM`) can be denied on Android 12+; reminders then use inexact alarms and may
-  be a few minutes late. Notification permission (Android 13+) can be denied; the app keeps working and says so.
-* **Forgotten PIN** cannot be recovered (no accounts); reinstalling erases data unless you have a backup.
-* **Widgets:** the mood widget logs a mood with one tap; Android may throttle widget refresh, but the app refreshes
-  all widgets on every data change.
-* With a PIN set, leaving the app (including to a file picker or share sheet) locks it again.
-* The PDF/PNG reports are generated with platform `PdfDocument`/`Canvas` (no third-party libraries) and are simple,
-  text-and-bar-chart layouts.
+- **Destination:** backups go to a folder you pick with Android's file picker. Existing files are never overwritten.
+- **Format:** each backup holds the data, the app and backup versions, and a SHA-256 checksum. Restore checks all of it before replacing anything.
+- **Never backed up:** your PIN and the backup folder location. The ones on the device are kept when you restore.
+- **Encryption** (manual backups only): AES-256-GCM, with a key derived from your password (PBKDF2-HMAC-SHA256).
+- **Automatic backups** are checked daily and made when due (default every 30 days, keeping 12). This also catches up on missed runs. They can't be turned off, and they're unencrypted because the app never stores your password.
 
-## Testing
+## Known limitations
 
-* Unit (JVM): cycle engine, storage (corruption, restart persistence, atomic writes, weights), backup (round-trip,
-  encryption, tampering, catch-up), BMI and weigh-in reminder rules, export privacy/CSV/JSON, insights, reminders.
-* Instrumented (`androidTest`): onboarding flow, persistence, PIN hashing, notification scheduling.
-  PDF/PNG rendering, FileProvider grants, Sharesheet, widgets rendering and reboot recovery need a device or
-  emulator and have **not** been exercised automatically.
+- **Late reminders:** Android may delay automatic backups (Doze, battery saver, some manufacturers). If exact alarms are denied, reminders can be a few minutes late.
+- **Notifications off:** if you deny notification permission (Android 13+), the app keeps working and tells you reminders won't show.
+- **Forgotten PIN:** it can't be recovered. Reinstalling erases your data unless you have a backup.
+- **Widgets:** Android may throttle how often widgets refresh, although the app asks for a refresh after every change.
+- **Leaving the app:** with a PIN set, it locks again 30 seconds after you leave, or 3 minutes while a file picker or share sheet is open. Turning the screen off locks it immediately.
+
+## Build & run
+
+- **Requirements:** Android Studio, JDK 17+, Android SDK `compileSdk` 37.1, `minSdk` 26.
+
+```
+./gradlew app:assembleDebug              # build
+./gradlew app:testDebugUnitTest          # JVM unit tests
+./gradlew app:connectedDebugAndroidTest  # device / emulator tests
+./gradlew app:assembleRelease            # unsigned release; sign with your own keystore
+```
+
+## Project layout
+
+```
+com.floralis.app
+├─ data/models      Serializable models
+├─ data/local       JsonStore: atomic writes (tmp → fsync → rename), .bak recovery, .corrupt kept
+├─ data/repository  FloralisRepository: the single source of truth and the only writer
+├─ data/backup      BackupManager (checksum, AES-GCM), BackupWriter (folder), BackupScheduler / Worker
+├─ data/export      ExportFilter (privacy rules), ExportEngine (PNG images, FileProvider sharing)
+├─ domain/cycle     CycleEngine, PeriodDays, CycleHistory, FertilityEstimator
+├─ domain/health    Bmi
+├─ domain/insights  InsightsCalculator, YearlyReport
+├─ presentation/*   Compose screens + MainViewModel
+├─ widgets          Four Glance widgets
+├─ notifications    Notifier (AlarmManager), receivers
+├─ security         PIN hashing, lock screen, lock policy, biometrics
+└─ ui               Theme, shared components, charts
+```
+
+**Data files** live under `files/data/`: `profile`, `settings`, `periods`, `moods`, `symptoms`, `weights`, `medications`, `reminders` and `events`, each a `.json` file.
+- `events.json` is from the removed calendar-events feature and is only kept for compatibility.
+- Files from other removed features are ignored.
+
+## Tests
+
+- **Unit (JVM):** run with `testDebugUnitTest`. Coverage:
+  - the cycle engine and per-day period editing;
+  - the fertile window and safe days;
+  - BMI and the weigh-in schedule;
+  - storage (corruption, atomic writes, restarts) and backups (round trip, encryption, tampering, older-version compatibility);
+  - export privacy, the calendar export, insights, reminders and the lock policy.
+- **Instrumented** (needs a device or emulator): PNG rendering and sharing, FileProvider limits, temporary-file cleanup, onboarding and core screens, PIN hashing.
